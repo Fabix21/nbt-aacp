@@ -704,6 +704,15 @@ static void testMenu() {
                                                                     j.find("\"4140\":{\"opens\":74,\"rows\":[[\"Overlay\",\"None\"]]}") != string::npos &&
                                                                     j.find("\"4150\":{\"opens\":78,\"rows\":[[\"Overlay the following info:\",\"None\"]]}") != string::npos);
     check("a box whose file means off", menu::act(712, 0, false, 'a') == menu::kDone && Has::f(pkg + "/hold-back-off") && menu::act(712, 1, false, 'a') == menu::kDone && !Has::f(pkg + "/hold-back-off"));
+    // Compact 6WA HUD arrows: opt-in, an existing hand-tuned flag counts as on and survives an enable request.
+    check("compact 6WA HUD default off", j.find("\"4411\":0") != string::npos && !Has::f(pkg + "/hud-6wa-05"));
+    check("compact 6WA HUD on", menu::act(4411, 1, false, 'a') == menu::kDone && Has::f(pkg + "/hud-6wa-05") &&
+          theFile(pkg + "/hud-6wa-05").empty() && menu::json('a').find("\"4411\":1") != string::npos);
+    update::put(pkg + "/hud-6wa-05", "0.66,58,45\n", 0644);
+    check("compact 6WA HUD retains manual tuning", menu::json('a').find("\"4411\":1") != string::npos &&
+          menu::act(4411, 1, false, 'a') == menu::kDone && theFile(pkg + "/hud-6wa-05") == "0.66,58,45\n");
+    check("compact 6WA HUD off", menu::act(4411, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/hud-6wa-05") &&
+          menu::json('a').find("\"4411\":0") != string::npos);
     // "Show speed limit" (owner 2026-12-21: one tick): decoder.speedlimit "both"; an older choice's word counts as on
     check("the speed limit", menu::act(4404, 1, false, 'a') == menu::kDone && theFile(pkg + "/decoder.speedlimit") == "both\n" && menu::json('a').find("\"4404\":1") != string::npos &&
                              menu::act(4404, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/decoder.speedlimit"));
@@ -788,9 +797,11 @@ static void testMenu() {
     menu::act(4422, 0, false, 'a');   // the Android phone, for the reset below
     check("web server", menu::act(3301, 1, false, 'a') == menu::kWebServer && Has::f(pkg + "/web-server"));
     check("SSH and SFTP", menu::act(3304, 1, false, 'a') == menu::kWebServer && Has::f(pkg + "/ssh-server") && menu::act(3304, 0, false, 'a') == menu::kWebServer && !Has::f(pkg + "/ssh-server"));
+    menu::act(4411, 1, false, 'a');   // compact 6WA HUD, for the reset below
     unlink((ram + "/nbt-aa-reconnect").c_str());
     update::put(pkg + "/remote.conf", "x", 0644);
     check("reset", menu::act(731, 1, false, 'a') == menu::kWebServer && Has::f(ram + "/nbt-aa-reconnect") && menu::act(731, 1, false, 'a') == menu::kDone);
+    check("reset: compact HUD override removed", !Has::f(pkg + "/hud-6wa-05"));
     check("reset: no device is used any more, the learned ones stay", !Has::f(pkg + "/usb/R58M.on") && !Has::f(pkg + "/bt") && Has::f(pkg + "/usb/R58M"));
     if (system(("rm -rf " + pkg + "/usb").c_str()) != 0) {}
     if (system(("rm -rf " + pkg + "/slot-? " + pkg + "/remote.conf; rmdir " + pkg).c_str()) != 0) {}

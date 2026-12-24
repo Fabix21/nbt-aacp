@@ -124,6 +124,17 @@ remove it with `rm`, then restart the head unit.
 | `cluster-f15-hud` | The layout of a 6WA whose BMW navigation uses other areas, without asking the cluster (it is taken by itself when the cluster answers 286 x 150 for area 0x15) |
 | `hud.on` | 6WB with a head-up display: without the file the guidance goes to the cluster and the HUD once the HUD's terminal answers (asked at the start, 3 s and 10 s later). One line `0101 02 0 both` (device, instance, road sign pictures 0 / 1, `both` / `hud` = the HUD only / `auto` = the HUD while it is switched on, then the arrow's scale in percent and its move in x and y) changes it; empty means those values. Nothing on a 6WA |
 
+### If arrows are clipped on a 6WA HUD
+
+On a 2014 F32 435i (NBT_L15184A, 6WA + 610 HUD, wired CarPlay), the automatically selected plain layout
+(0x09 / 0x0A) showed partial arrows although distance and street text worked. Creating an empty
+`hud-6wa-05` restored the HUD arrows without `guidance-active`. This is an opt-in workaround, not a way
+to detect which layout every 6WA needs. Other 6WA cars work with the wide layout.
+
+Use Settings > System > Developer Options > **Use compact 6WA HUD arrows** and then System > Reboot.
+Keep iDrive's HUD navigation enabled. Untick the option and reboot to return to the automatic layout.
+The option uses the same `hud-6wa-05` flag as the SSH method above.
+
 ## Reporting a problem
 
 Say which cluster and HUD the car has, the phone and the app, and attach a photo plus the zip from **Save diagnostic
