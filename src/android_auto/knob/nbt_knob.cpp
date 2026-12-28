@@ -688,7 +688,12 @@ void clearOutWant() {
     if (had || access(kOutWant, F_OK) == 0) unlink(kOutWant);
 }
 bool requestSource(nbt::most::Client& most, unsigned source) {
-    if (source == g_auxSource && g_auxSource == 0xF3) {
+    /* F3 and the experimental sources (0123/0122 USB, 00FC Music Collection, 0027 DVD multichannel) all play from
+     * input_multich_0; cp_audio opens it on demand and marks nbt-aa-out-open. Wait for that open before building
+     * the MOST connection, as for F3. */
+    const bool opens_multich = g_auxSource == 0xF3 || g_auxSource == 0x123 || g_auxSource == 0x122 ||
+                               g_auxSource == 0xFC || g_auxSource == 0x27;
+    if (source == g_auxSource && opens_multich) {
         if (FILE* f = fopen(kOutWant, "w")) fclose(f);
         pthread_mutex_lock(&g_outWantMx);
         g_outWantSince = nowMs();
@@ -4394,7 +4399,7 @@ int main(int argc, char** argv) {
     if (!most.addRoute(0xE5, 0x0F, 0xC06, 0xC, &onE5Periodic, NULL)) printf("[Knob] no room for the HMI address route\n");
     {
         const char* v = getenv("NBT_AUX_SOURCE");
-        if (v && *v) g_auxSource = (unsigned)strtoul(v, 0, 16) & 0xFF;
+    if (v && *v) g_auxSource = (unsigned)strtoul(v, 0, 16) & 0xFFFF;
         g_auxPause = wheelKey("NBT_AUX_PAUSE", 1) != 0 && !trace;   // a --trace copy never sends keys
         g_auxResume = wheelKey("NBT_AUX_RESUME", 1) != 0;
         g_wheelAuxOnly = wheelKey("NBT_WHEEL_AUX_ONLY", 1) != 0;

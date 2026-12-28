@@ -223,7 +223,22 @@ struct cipher {
     unsigned long long n_read, n_write;
 };
 
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+#include "cp103.h"
+#include "cp103_clock.h"
+#endif
 struct session {
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+    struct cp103_session *buffered;
+    unsigned long long buffered_id;
+    struct buffered_clock media_clock;
+#ifdef CP103_OFFLINE
+    int64_t test_mono_us;
+#endif
+    int clock_logged;
+    int buffered_rendering;
+    int speech_active;
+#endif
     int s;
     struct net_addr peer;
     /* pair-setup */
@@ -335,7 +350,7 @@ static int open_frames(struct cipher* c, unsigned char* buf, unsigned* bufn, uns
 /* ---- RTSP messages ---- */
 
 struct request {
-    char method[16], path[128], protocol[16];
+    char method[32], path[128], protocol[16];
     unsigned cseq;
     int has_cseq;
     const unsigned char* body;
@@ -368,7 +383,7 @@ static int parse_request(const unsigned char* buf, unsigned n, struct request* r
             memcpy(line, p, k);
             line[k] = 0;
             if (p == (const char*)buf) {
-                if (sscanf(line, "%15s %127s %15s", r->method, r->path, r->protocol) < 2)
+                if (sscanf(line, "%31s %127s %15s", r->method, r->path, r->protocol) < 2)
                     return -1;
                 if (!r->protocol[0])
                     strcpy(r->protocol, "RTSP/1.0");
@@ -876,6 +891,14 @@ static struct bp* info_plist(const struct session* s)
         if (w)
             format(list, 102, "media", F_W_MEDIA_AAC, 0);
     }
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+    int offer103 = g_opt.audio && s && s->buffered ? cp103_info(s->buffered,d) : 0;
+    say("[CP103] info offered103=%d formats=%s dcx=1",offer103,offer103==1?"65,23":"none");
+    if (offer103 < 0) {
+        bp_free(d);
+        return NULL;
+    }
+#endif
     list = bp_set(d, "extendedFeatures", bp_array());
     bp_add(list, bp_str("vocoderInfo"));
     bp_add(list, bp_str("enhancedRequestCarUI"));
@@ -942,7 +965,9 @@ static struct bp* info_plist(const struct session* s)
     bp_add(list, hid_device(HID_KNOB, "BMW iDrive Controller", KNOB_DESCRIPTOR, sizeof(KNOB_DESCRIPTOR)));
     bp_add(list, hid_device(HID_MEDIA, "BMW Media Keys", MEDIA_DESCRIPTOR, sizeof(MEDIA_DESCRIPTOR)));
     bp_add(list, hid_device(HID_PHONE, "BMW Telephony", PHONE_DESCRIPTOR, sizeof(PHONE_DESCRIPTOR)));
+#ifndef CP103_FIXTURE
     oem_icon(d);
+#endif
     return d;
 }
 
@@ -1785,6 +1810,64 @@ static int tunnel_open(const struct session* s, unsigned long long seed, unsigne
 /* ---- timing: 32-byte packets, 210 request / 211 answer, timestamps at 8 (origin), 16 (receive), 24 (transmit) ---- */
 
 static pthread_mutex_t g_clock = PTHREAD_MUTEX_INITIALIZER;
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+static struct session *media_owner;
+static int64_t media_mono(struct session *s)
+{
+    struct timespec t;
+#ifdef CP103_OFFLINE
+    if(s->test_mono_us) return s->test_mono_us;
+#else
+    (void)s;
+#endif
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (int64_t)t.tv_sec*1000000+t.tv_nsec/1000;
+}
+static int64_t media_time(struct session *s)
+{
+    int64_t t;
+    pthread_mutex_lock(&g_clock);
+    t=buffered_now(&s->media_clock,media_mono(s));
+    pthread_mutex_unlock(&g_clock);
+    return t;
+}
+static void media_detach(struct session *s)
+{
+    pthread_mutex_lock(&g_clock);
+    if(media_owner==s) media_owner=NULL;
+    pthread_mutex_unlock(&g_clock);
+}
+int airplay_buffered_output(int16_t *pcm,size_t n,int *speech)
+{
+    struct session *s;
+    int rc=-1;
+    pthread_mutex_lock(&g_clock);
+    s=media_owner;
+    if(s){
+        int current;
+        pthread_mutex_lock(&g_m);
+        current=(g_cur==s);
+        pthread_mutex_unlock(&g_m);
+        if(!current){pthread_mutex_unlock(&g_clock);return -1;}
+        int64_t now=buffered_now(&s->media_clock,media_mono(s));
+        *speech=s->speech_active;
+        if(now>=0){
+            rc=cp103_output(s->buffered,now,pcm,n);
+            if(rc>0 && !s->buffered_rendering){
+                s->buffered_rendering=1;
+                say("[CP103] first PCM delivered to mixer frames=%d",rc);
+            }
+        }else if(s->buffered_rendering){
+            memset(pcm,0,n*8*sizeof *pcm);
+            rc=0;
+        }
+        /* SETUP alone must not replace a live realtime stream with silence. */
+        if(rc==0 && !s->buffered_rendering)rc=-1;
+    }
+    pthread_mutex_unlock(&g_clock);
+    return rc;
+}
+#endif
 static long long g_offset_ns;   /* the iPhone's clock minus ours */
 static int g_synced;
 static long long g_wall_ns;     /* the wall clock minus CLOCK_MONOTONIC, taken once */
@@ -1865,6 +1948,18 @@ static void timing_answer(const unsigned char* m)
     g_best_rtt = 1e9;
 }
 
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+static int media_reply(struct session *s,const struct net_addr *from,const unsigned char *m,int n)
+{
+    int accepted;
+    if(n<32 || m[1]!=211 || from->port!=s->ntp_peer_port || memcmp(from->ip,s->peer.ip,16)) return 0;
+    pthread_mutex_lock(&g_clock);
+    accepted=buffered_sample(&s->media_clock,get_ntp(m+8),get_ntp(m+16),get_ntp(m+24),media_mono(s));
+    if(accepted>0 && !s->clock_logged){s->clock_logged=1;say("[CP103] clock sample accepted");}
+    pthread_mutex_unlock(&g_clock);
+    return accepted;
+}
+#endif
 static void* timing_rx(void* arg)
 {
     struct session* s = (struct session*)arg;
@@ -1887,8 +1982,12 @@ static void* timing_rx(void* arg)
             put_ntp(a + 16, ntp_now());
             put_ntp(a + 24, ntp_now());
             net_sendto(s->ntp_s, a, 32, &from);
-        } else if (m[1] == 211)
+        } else if (m[1] == 211) {
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+            media_reply(s,&from,m,n);
+#endif
             timing_answer(m);
+        }
     }
     return 0;
 }
@@ -1906,6 +2005,12 @@ static void* timing_tx(void* arg)
         put16(m + 2, 7);
         g_pending_t1 = ntp_now();
         put_ntp(m + 24, g_pending_t1);
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+        pthread_mutex_lock(&g_clock);
+        s->media_clock.token=get_ntp(m+24);
+        s->media_clock.sent=media_mono(s);
+        pthread_mutex_unlock(&g_clock);
+#endif
         net_sendto(s->ntp_s, m, 32, &to);
         sleep_ms(1000);
     }
@@ -1942,6 +2047,7 @@ static void setup_session(struct session* s, const struct bp* d, struct response
         say("airplay: iPhone \"%s\" (%s, %s)", name ? name : "?", model ? model : "?",
             bp_text(d, "deviceID") ? bp_text(d, "deviceID") : "?");
     s->ntp_peer_port = (unsigned short)bp_num_or(d, "timingPort", 0);
+#ifndef CP103_FIXTURE
     if (s->ev_listen < 0) {
         s->ev_listen = net_tcp_listen(0, &ev_port);
         if (s->ev_listen >= 0 && !pthread_create(&s->ev_thread, 0, event_thread, s))
@@ -1955,6 +2061,7 @@ static void setup_session(struct session* s, const struct bp* d, struct response
                 s->ntp_on = 2;   /* and asks it every second */
         }
     }
+#endif
     bp_set(answer, "timingPort", bp_int(ntp_port));
     bp_set(answer, "eventPort", bp_int(ev_port));
     if (bp_num_or(d, "keepAliveLowPower", 0) && s->keepalive_s < 0) {
@@ -1990,6 +2097,17 @@ static void setup_session(struct session* s, const struct bp* d, struct response
     if (g_opt.wireless_local)
         say("airplay: the iPhone %s iAPChannel (iAP2 in stream 130)%s", g_iphone_iap_channel ? "offers" : "does not offer",
             g_iphone_iap_channel ? "" : ": iAP2 over iAPSendMessage commands after disableBluetooth");
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+    /* 0123 (USB1) is the F32 source that carries the six APAC channels; 00FC stays the fallback. */
+    if (g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123)) {
+        if (!s->buffered) s->buffered = cp103_session_new();
+        if (!s->buffered || cp103_negotiate(s->buffered, d, answer) < 0) {
+            bp_free(answer);
+            a->status = 400;
+            return;
+        }
+    }
+#endif
     log_plist("SETUP answer", answer);
     plist_answer(a, answer);
 }
@@ -2005,6 +2123,45 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
     }
     answer = bp_dict();
     streams = bp_set(answer, "streams", bp_array());
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+    /* Validate 103 before touching any existing stream in a mixed SETUP. */
+    {
+        const struct bp *media = NULL;
+        for (i = 0; i < list->n; i++) {
+            const struct bp *item=list->items[i];
+            if(!item || item->type!=BP_DICT){bp_free(answer);a->status=400;return;}
+            say("[CP103] request type=%lld index=%lld mask=%lld spf=%lld apap=%lld",
+                bp_num_or(item,"type",-1),bp_num_or(item,"audioFormatIndex",-1),
+                bp_num_or(item,"audioFormat",-1),bp_num_or(item,"spf",-1),bp_num_or(item,"packetFormatAPAP",-1));
+            if (bp_num_or(item, "type", -1) != 103) continue;
+            if (media) { bp_free(answer); a->status = 400; return; }
+            media = list->items[i];
+        }
+        if (media) {
+            static const uint8_t test_slots[6] = {2,3,4,7,5,6};
+            const struct bp *id = bp_get(media, "streamConnectionID");
+            struct bp *e = bp_add(streams, bp_dict());
+            if (!s->have_shared || !g_opt.audio || !s->buffered || !e ||
+                (id && (id->type != BP_INT || !bp_set(e,"streamConnectionID",bp_uint(id->u)))) ||
+                cp103_listen(s->buffered, media, test_slots, e)) {
+                bp_free(answer);
+                a->status = s->have_shared ? 400 : 403;
+                say("[CP103] setup rejected status=%d",a->status);
+                return;
+            }
+            if (cp103_start_receiver(s->buffered)) {
+                cp103_stop(s->buffered);
+                bp_free(answer); a->status=500; return;
+            }
+            s->buffered_id = id ? id->u : 0;
+            say("[CP103] setup accepted type=103 index=%lld",bp_num_or(media,"audioFormatIndex",-1));
+            pthread_mutex_lock(&g_clock);
+            s->buffered_rendering=0;
+            media_owner=s;
+            pthread_mutex_unlock(&g_clock);
+        }
+    }
+#endif
     for (i = 0; i < list->n; ++i) {
         const struct bp* st = list->items[i];
         const long long type = bp_num_or(st, "type", -1);
@@ -2015,6 +2172,10 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
             say("airplay: SETUP of a stream before pair-verify");
             break;
         }
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+        if (type == 103) continue;
+#endif
+#ifndef CP103_FIXTURE
         stream_key(s, connection, "DataStream-Output-Encryption-Key", key);
         if (type == 110) {
             unsigned short port = 0;
@@ -2088,6 +2249,7 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
             say("airplay: iAP2 tunnel on port %u", port);
         } else
             say("airplay: stream type %lld not offered", type);
+#endif
     }
     log_plist("SETUP streams answer", answer);
     plist_answer(a, answer);
@@ -2095,6 +2257,15 @@ static void setup_streams(struct session* s, const struct bp* list, struct respo
         cp_reached(STOP_AIRPLAY);
 }
 
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+static int buffered_matches(const struct session *s,const struct bp *d)
+{
+    const struct bp *id=bp_get(d,"streamConnectionID"), *stream=bp_get(d,"streamID");
+    return (!id || (id->type==BP_INT && id->u==s->buffered_id)) &&
+           (!stream || (stream->type==BP_INT && stream->u==cp103_stream_id(s->buffered)));
+}
+
+#endif
 static void teardown(struct session* s, const struct bp* d)
 {
     const struct bp* list = bp_get(d, "streams");
@@ -2105,6 +2276,18 @@ static void teardown(struct session* s, const struct bp* d)
     }
     if (!list || list->type != BP_ARRAY || !list->n) {
         say("airplay: TEARDOWN of everything");
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+        media_detach(s);
+        cp103_session_free(s->buffered);
+        s->buffered = NULL;
+        pthread_mutex_lock(&g_clock);
+        memset(&s->media_clock,0,sizeof s->media_clock);
+        s->clock_logged=0;
+        s->speech_active=0;
+        pthread_mutex_unlock(&g_clock);
+        s->buffered_id = 0;
+#endif
+#ifndef CP103_FIXTURE
         screen_close();
         alt_close();
         s->alt = 0;
@@ -2112,6 +2295,7 @@ static void teardown(struct session* s, const struct bp* d)
         mic_stop();
         if (s->tunnel)
             tunnel_close();
+#endif
         s->screen = s->tunnel = 0;
         memset(s->audio, 0, sizeof(s->audio));
         return;
@@ -2119,6 +2303,17 @@ static void teardown(struct session* s, const struct bp* d)
     for (i = 0; i < list->n; ++i) {
         const long long type = bp_num_or(list->items[i], "type", -1);
         say("airplay: TEARDOWN of stream %lld", type);
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+        if (type == 103) {
+            if (buffered_matches(s,list->items[i])) {
+                media_detach(s);
+                cp103_stop(s->buffered);
+                s->buffered_id = 0;
+            }
+            continue;
+        }
+#endif
+#ifndef CP103_FIXTURE
         if (type == 110) {
             screen_close();
             s->screen = 0;
@@ -2134,6 +2329,7 @@ static void teardown(struct session* s, const struct bp* d)
             audio_stream_close((int)type);
             s->audio[type - 100] = 0;
         }
+#endif
     }
 }
 
@@ -2212,7 +2408,13 @@ static void handle(struct session* s, const struct request* q, struct response* 
             a->status = 400;
             return;
         }
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+        if (d->type != BP_DICT || (streams && streams->type != BP_ARRAY)) {
+            bp_free(d); a->status = 400; return;
+        }
+#else
         log_plist("SETUP", d);
+#endif
         if (streams && streams->type == BP_ARRAY)
             setup_streams(s, streams, a);
         else
@@ -2220,6 +2422,35 @@ static void handle(struct session* s, const struct request* q, struct response* 
         bp_free(d);
         return;
     }
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+    if (s->buffered && (!strcmp(q->method,"GETANCHOR") || !strcmp(q->method,"FLUSHBUFFERED") ||
+        !strcmp(q->method,"SETRATE") || !strcmp(q->method,"SETRATEANCHORTIME") ||
+        (!strcmp(q->method,"POST") && !strcmp(q->path,"/rateandanchortime")))) {
+        struct bp *d = q->body_n ? bp_decode(q->body,q->body_n) : bp_dict();
+        struct bp *reply = bp_dict();
+        struct cp103 *p = s->buffered ? cp103_player(s->buffered) : NULL;
+        const char *op = !strcmp(q->method,"POST") ? q->path : q->method;
+        long long req_rate=bp_num_or(d,"rate",-1);
+        long long req_media=bp_num_or(d,"mediaTimeValue",-1);
+        long long req_rtp=bp_num_or(d,"rtpTime",-1);
+        int64_t locked_now=media_time(s),now=locked_now;
+        /* Absolute anchors and flushes do not need an estimate of current time. */
+        if(now<0 && (!strcmp(op,"FLUSHBUFFERED") ||
+           ((!strcmp(op,"SETRATEANCHORTIME") || !strcmp(op,"/rateandanchortime")) &&
+           bp_num_or(d,"rate",-1)==1))) now=0;
+        if (!is_current(s) || !p || !buffered_matches(s,d) || cp103_command(s->buffered,op,d,reply,now)) {
+            a->status = p ? 400 : 403;
+            bp_free(reply);
+        } else plist_answer(a,reply);
+        say("[CP103] control %s status=%d clock_s=%lld anchor_s=%lld scale=%lld rate=%lld media=%lld rtp=%lld reply_media=%lld reply_scale=%lld",
+            op,a->status,locked_now<0?-1LL:locked_now/1000000LL,
+            bp_num_or(d,"networkTimeSecs",-1),bp_num_or(d,"mediaTimeScale",-1),
+            req_rate,req_media,req_rtp,
+            bp_num_or(reply,"mediaTimeValue",-1),bp_num_or(reply,"mediaTimeScale",-1));
+        bp_free(d);
+        return;
+    }
+#endif
     if (!strcmp(q->method, "RECORD")) {
         say("airplay: RECORD");
         cp_step(STEP_PICTURE, "CarPlay: waiting for the picture");
@@ -2227,10 +2458,17 @@ static void handle(struct session* s, const struct request* q, struct response* 
     }
     if (!strcmp(q->method, "TEARDOWN")) {
         struct bp* d = bp_decode(q->body, q->body_n);
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+        const struct bp *streams = bp_get(d, "streams");
+        if ((q->body_n && (!d || d->type != BP_DICT || (d->n && !streams))) || (streams && streams->type != BP_ARRAY)) {
+            bp_free(d); a->status = 400; return;
+        }
+#endif
         teardown(s, d);
         bp_free(d);
         return;
     }
+#ifndef CP103_FIXTURE
     if (strstr(q->path, "/pair-setup")) {
         pair_setup(s, q, a);
         return;
@@ -2243,8 +2481,12 @@ static void handle(struct session* s, const struct request* q, struct response* 
         auth_setup(q, a);
         return;
     }
+#endif
     if (strstr(q->path, "/info")) {
         struct bp* info = info_plist(s);
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+        if (!info) { a->status = 500; return; }
+#endif
         say("airplay: /info (%ux%u, view %ux%u, %u fps, %s-hand drive)", g_opt.width, g_opt.height, g_opt.width,
             g_opt.view_height > 0 && g_opt.view_height <= g_opt.height ? g_opt.view_height : g_opt.height, g_opt.fps,
             g_opt.right_hand_drive ? "right" : "left");
@@ -2253,10 +2495,28 @@ static void handle(struct session* s, const struct request* q, struct response* 
     }
     if (!strcmp(q->method, "POST") && strstr(q->path, "/command")) {
         struct bp* d = bp_decode(q->body, q->body_n);
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+        if (is_current(s) && bp_text(d,"type") && !strcmp(bp_text(d,"type"),"modesChanged")) {
+            const struct bp *states=bp_get(bp_get(d,"params"),"appStates");
+            unsigned i;
+            for(i=0;states && states->type==BP_ARRAY && i<states->n;i++) {
+                const struct bp *v=states->items[i];
+                long long mode=bp_num_or(v,"speechMode",-1);
+                if(bp_num_or(v,"appStateID",-1)==1 && mode>=0) {
+                    pthread_mutex_lock(&g_clock);
+                    s->speech_active=(mode==1 || mode==2);
+                    pthread_mutex_unlock(&g_clock);
+                }
+            }
+        }
+#endif
+#ifndef CP103_FIXTURE
         handle_command(s, d);
+#endif
         bp_free(d);
         return;
     }
+#ifndef CP103_FIXTURE
     if (!strcmp(q->method, "POST") && strstr(q->path, "/feedback")) {
         struct bp *d = bp_dict(), *streams = bp_set(d, "streams", bp_array());
         audio_feedback(streams, ntp_now());
@@ -2266,6 +2526,7 @@ static void handle(struct session* s, const struct request* q, struct response* 
             bp_free(d);
         return;
     }
+#endif
     say("airplay: %s %s (%u bytes): answered 200", q->method, q->path, q->body_n);
 }
 
@@ -2296,6 +2557,11 @@ static int send_answer(struct session* s, const struct request* q, struct respon
 static void session_end(struct session* s)
 {
     int current;
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+    media_detach(s);
+    cp103_session_free(s->buffered);
+    s->buffered = NULL;
+#endif
     s->closing = 1;
     pthread_mutex_lock(&g_m);
     if (g_open > 0)
@@ -2451,3 +2717,7 @@ int airplay_start(unsigned short port)
     say("airplay: listening on port %u", bound);
     return 0;
 }
+
+#ifdef CP103_OFFLINE
+#include "../../offline/rtsp_test.inc"
+#endif

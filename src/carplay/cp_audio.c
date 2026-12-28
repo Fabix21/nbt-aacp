@@ -1019,16 +1019,13 @@ void audio_feedback(struct bp* streams, unsigned long long ntp)
 /* ---- the outputs ----
  * F3 (user 2026-12-04/06, OrpheeGT's finding): our music plays as main source f3, iDrive's Online Entertainment 1,
  * instead of f6 (GitHub issue #73: in cars with rear-seat screens f6 belongs to the rear and the car refuses it, so no
- * music). f3 plays io-amp input input_multich_0, which takes 8 channels, 16-bit, 44.1 kHz, in 4096-byte buffers (256
- * frames, 5.8 ms; 11 in flight = about 64 ms of reserve as before, 3 if the input refuses 11). As BMW's own player fills
- * it (audio-device-stereo-downmix in io-media-cinemo.cfg): a stereo mix on channels 0 / 1, the sound itself from channel
- * 2 on (stereo: 2 / 3), and its layout with the first write. BMW's 2014 software plays f3 from 0 / 1, its 2013 software
- * from 2 on, where we sent zeros until 2026-12-27: no sound. Only the first program to open that input is heard: it is
- * opened at the session start and kept open, and nbt_knob asks for f3 only once /fs/ram3/nbt-aa-out-open says so. The
- * mix runs at this output's rate (g_rate, above). The car accepted f3 on 2026-11-18 (no OE coding). */
+ * music). f3 plays io-amp input input_multich_0, which takes 8 channels, 16-bit, 44.1 kHz: left on channel 0, right on
+ * 1, zeros on 2..7, in 4096-byte buffers (256 frames, 5.8 ms; 11 in flight = about 64 ms of reserve as before, 3 if the
+ * input refuses 11). Only the first program to open that input is heard: it is opened at the session start and kept
+ * open, and nbt_knob asks for f3 only once /fs/ram3/nbt-aa-out-open says so. The mix runs at this output's rate
+ * (g_rate, above). The car accepted f3 on 2026-11-18 (no OE coding). */
 #define MULTI_RATE 44100
 #define MULTI_CHANNELS 8
-#define MULTI_STEREO 0xb0100800u   /* write flags: stereo, 44.1 kHz; the library keeps them for the later writes */
 #define OUT_OPEN_FLAG "/fs/ram3/nbt-aa-out-open"   /* the main output is open: nbt_knob asks for f3 after it */
 #define OUT_WANT_FLAG "/fs/ram3/nbt-aa-out-want"   /* nbt_knob asks us to open input_multich_0 before switching to f3 */
 #define AUX_SOURCE_FILE "/fs/ram3/nbt-aa-auxsource"
@@ -1051,6 +1048,16 @@ static volatile int g_audio_stop;
 static int g_elsewhere, g_ready;   /* prompts to the prompt output / b8 is built; under g_m */
 static double g_duck = 1.0;
 
+/* Same A2I contract as the 6-channel probe. F3 and prompts retain auto-start. */
+static int main_factory(void)
+{
+    unsigned src=g_opt.aux_source;
+    return src==0x123 || src==0x122 || src==0xfc || src==0x27;
+}
+static int factory_out(const struct out *o)
+{
+    return o==&g_main && o->multich && main_factory();
+}
 static int out_open_with(struct out* o, unsigned buffers)
 {
     struct a2i_config c;
@@ -1070,7 +1077,7 @@ static int out_open_with(struct out* o, unsigned buffers)
     c.rate = o->rate;
     c.endpoint = o->endpoint;
     c.interleaved = 1;
-    c.cookie = 0x05555555;
+    c.cookie = factory_out(o) ? 0x0abababa : 0x05555555;
     c.timeout_ms = 2000;
     o->h = 0;
     o->primed = 0;
@@ -1444,17 +1451,28 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
         sleep_ms(2);
         return 0;
     }
+    if (size != 4096 || size % o->frame_bytes) {
+        say("audio: invalid A2I buffer size %u", (unsigned)size);
+        return -1;
+    }
     fill((short*)b, (unsigned)(size / o->frame_bytes));
+#ifndef CP103_OFFLINE
     if (!g_calls)   /* the web page's copy, only while somebody listens there; never a call */
         nbt_sound_put(o == &g_prompt ? NBT_SOUND_PROMPT : NBT_SOUND_MAIN, (const int16_t*)b, (unsigned)(size / o->frame_bytes),
                       o->frame_bytes / 2, o->rate);
-    r = g_a2i.write(o->h, b, size, o->multich && !o->primed ? MULTI_STEREO : 0);
+#endif
+    r = g_a2i.write(o->h, b, size, factory_out(o) ? 0xb0c00800u : 0);
     if (r) {
         say("audio: %s output: write failed (%d)", o->name, r);
         sleep_ms(20);
         return 0;
     }
-    ++o->primed;
+    if (factory_out(o) && o->primed==1) {
+        r=g_a2i.start(o->h);
+        say("audio: factory A2I start rc=%d after 2 writes",r);
+        if(r) return -1;
+    }
+    if(o->primed<o->buffers) ++o->primed;
     o->last_write = ms_now();
     return 1;
 }
@@ -1466,8 +1484,8 @@ static void raise_priority(void)
 
 /* An output at another rate than the mix: the stereo mix through the polyphase converter (hq_resample.h; linear
  * interpolation if its table could not be made), taken 64 frames ahead; at the mix's own rate (pos stays 0) every
- * frame as it is. The main output on input_multich_0 (f3) takes 8 channels (L, R, L, R, 4 zeros) at 44.1 kHz; the
- * prompt output is stereo at 48 kHz. */
+ * frame as it is. The main output on input_multich_0 (f3) takes 8 channels (L, R, 6 zeros) at 44.1 kHz; the prompt
+ * output is stereo at 48 kHz. */
 struct rate_step {
     double pos;
     int pl, pr, cl, cr, started;
@@ -1499,26 +1517,23 @@ static void rs_pull_next(void* src, int* l, int* r)
     rs_next(s->rs, s->mix, l, r);
 }
 
-static void put_frame(short* f, unsigned channels, int l, int r)
-{
-    unsigned ch;
-    for (ch = 0; ch < channels; ++ch)
-        f[ch] = (short)(ch > 3 ? 0 : ch & 1 ? r : l);
-}
-
 static void rs_fill(struct rate_step* rs, void (*mix)(short*, unsigned), unsigned out_rate, unsigned channels, short* o,
                     unsigned frames)
 {
     const double step = (double)RATE / out_rate;
-    unsigned k;
+    unsigned k, ch;
     if (out_rate != (unsigned)RATE && !hqrs_init(&rs->hq, (unsigned)RATE, out_rate)) {
         struct rs_source src;
         src.rs = rs;
         src.mix = mix;
         for (k = 0; k < frames; ++k) {
+            short* f = o + channels * k;
             int l, r;
             hqrs_pull(&rs->hq, rs_pull_next, &src, &l, &r);
-            put_frame(o + channels * k, channels, l, r);
+            f[0] = (short)l;
+            f[1] = (short)r;
+            for (ch = 2; ch < channels; ++ch)
+                f[ch] = 0;
         }
         return;
     }
@@ -1529,21 +1544,80 @@ static void rs_fill(struct rate_step* rs, void (*mix)(short*, unsigned), unsigne
         rs->started = 1;
     }
     for (k = 0; k < frames; ++k) {
+        short* f = o + channels * k;
         while (rs->pos >= 1.0) {
             rs->pl = rs->cl;
             rs->pr = rs->cr;
             rs_next(rs, mix, &rs->cl, &rs->cr);
             rs->pos -= 1.0;
         }
-        put_frame(o + channels * k, channels, rs->pl + (int)((rs->cl - rs->pl) * rs->pos),
-                  rs->pr + (int)((rs->cr - rs->pr) * rs->pos));
+        f[0] = (short)(rs->pl + (int)((rs->cl - rs->pl) * rs->pos));
+        f[1] = (short)(rs->pr + (int)((rs->cr - rs->pr) * rs->pos));
+        for (ch = 2; ch < channels; ++ch)
+            f[ch] = 0;
         rs->pos += step;
     }
 }
 
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+#include "cp103.h"
+/* The provisional profile is L R C Ls Rs LFE on 2..7.
+ * The voice and prompt queues stay in the original 44.1 kHz mixer. */
+static double buffered_gain=1;
+static void mix_buffered(short *o,unsigned frames,int speech)
+{
+    unsigned i,j;
+    pthread_mutex_lock(&g_m);
+    for(i=0;i<frames;i++,o+=8){
+        int l=0,r=0,v;
+        int prompt=!g_elsewhere && q_take_prompts(&l,&r);
+        double target=g_calls?0.0:(speech || prompt)?0.25:1.0;
+        if(g_calls) buffered_gain=0;
+        else if(buffered_gain>target){
+            buffered_gain-=1.0/882;
+            if(buffered_gain<target) buffered_gain=target;
+        }else if(buffered_gain<target){
+            buffered_gain+=1.0/8820;
+            if(buffered_gain>target) buffered_gain=target;
+        }
+        for(j=2;j<8;j++){
+            v=(int)(o[j]*buffered_gain*g_gain_q12/4096.0);
+            clamp(&v);
+            o[j]=(short)v;
+        }
+        /* Separate two-channel monitor. Exclude LFE. */
+        v=(int)(0.4*o[2]+0.28*(o[4]+o[5]))+l;clamp(&v);o[0]=(short)v;
+        v=(int)(0.4*o[3]+0.28*(o[4]+o[6]))+r;clamp(&v);o[1]=(short)v;
+        v=o[2]+l;clamp(&v);o[2]=(short)v;
+        v=o[3]+r;clamp(&v);o[3]=(short)v;
+    }
+    pthread_mutex_unlock(&g_m);
+}
+#endif
 static void fill_multi(short* o, unsigned frames)
 {
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+    int speech=0;
+    if(RATE==MULTI_RATE && frames<=4096 && airplay_buffered_output(o,frames,&speech)>=0){
+        unsigned i;
+        mix_buffered(o,frames,speech);
+        /* F3 carries the stereo monitor only. Never mirror onto real APAC slots. */
+        if(!main_factory())
+            for(i=0;i<frames;i++) memset(o+8*i+2,0,6*sizeof *o);
+        return;
+    }
+#endif
     rs_fill(&g_rs, mix_main, MULTI_RATE, MULTI_CHANNELS, o, frames);
+    /* Stereo fallback on the multichannel USB/HDD sources: the probe showed slots 2-7 are heard (slots 0-1 were
+     * silent), while rs_fill puts stereo in 0-1. Mirror L/R to 2-3 so the front pair is heard with 0xb0c00800.
+     * CP103's 6-channel path returns above and writes its own slots. */
+    if (main_factory()) {
+        unsigned i;
+        for (i = 0; i < frames; ++i) {
+            o[8 * i + 2] = o[8 * i];
+            o[8 * i + 3] = o[8 * i + 1];
+        }
+    }
 }
 
 static void fill_prompt(short* o, unsigned frames)   /* only with the mix at another rate than STEREO_RATE */
@@ -1608,7 +1682,11 @@ static void* main_thread(void* arg)
             }
         }
         if (g_main.h) {
-            pump(&g_main, fill);
+            if (pump(&g_main, fill)<0) {
+                flag_clear(OUT_OPEN_FLAG);
+                out_close(&g_main);
+                retry_open=ms_now()+250;
+            }
         } else {
             mix_main(discard, (unsigned)RATE / 50);   /* 20 ms: drain queues so media never backs up */
             sleep_ms(20);
@@ -1780,3 +1858,7 @@ void audio_stop(void)
     flag_clear(OUT_OPEN_FLAG);
     g_running = 0;
 }
+#ifdef CP103_OFFLINE
+#include "../../offline/voice_test.inc"
+#include "../../offline/a2i_test.inc"
+#endif

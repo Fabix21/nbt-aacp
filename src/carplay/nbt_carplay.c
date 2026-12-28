@@ -654,8 +654,19 @@ static int usage(void)
     return 2;
 }
 
+#ifdef CP103_OFFLINE
+extern int cp103_replay(const char *);
+#endif
 int main(int argc, char** argv)
 {
+#ifdef CP103_OFFLINE
+    /* Only the internal lwIP loopback is linked for replay. */
+      extern int airplay_replay_init(void);
+      if (airplay_replay_init()) return 1;
+    if(argc==3 && !strcmp(argv[1],"--cp103-replay")) return cp103_replay(argv[2]);
+    fprintf(stderr,"Offline build: --cp103-replay frames.bin required\n");
+    return 2;
+#endif
     static const char* steps[] = {"", "usb", "iap2", "net", "airplay", "video"};
     struct iap2_carplay cp;
     struct stream* carkit;
@@ -754,6 +765,10 @@ int main(int argc, char** argv)
     signal(SIGTERM, stopped);
     signal(SIGINT, stopped);
     signal(SIGPIPE, SIG_IGN);
+#ifdef CP103_FC_DIAG
+    say("[CP103] build=FC1 source=%04X enabled=%d revision=0131",g_opt.aux_source,
+        g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
+#endif
     say("nbt_carplay: %dx%d (view %dx%d, %dx%d mm) at %d fps, state in %s%s%s%s", g_opt.width, g_opt.height,
         g_opt.width, g_opt.view_height, g_opt.width_mm, g_opt.height_mm, g_opt.fps, g_opt.state_dir,
         g_opt.wireless_local ? ", wireless (USB Wi-Fi stick)" : g_opt.wireless ? ", wireless" : "",

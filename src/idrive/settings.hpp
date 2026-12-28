@@ -166,9 +166,12 @@ const char* const kSchemeValues[]={"auto","day","night"};          // patch 57: 
 const char* const kSchemeShown[]={"Automatic","Always Light","Always Dark"};
 const char* const kSchemeAbout[]={"Suggests dark mode when the headlights are on","Suggests light mode at all times",
                                   "Suggests dark mode at all times"};
-const char* const kAudioSourceValues[]={"f3","f6"};                // native_service (audio_source_f6)
-const char* const kAudioSourceShown[]={"Automatic","Legacy"};
-const char* const kAudioSourceAbout[]={"Override Online Entertainment (F3)","Override Rear-seat Entertainment (F6)"};
+const char* const kAudioSourceValues[]={"f3","f6","0123","0122","00FC","0027"};  // native_service (audio_source)
+const char* const kAudioSourceShown[]={"Automatic","Legacy","USB (0123)","USB2 (0122)","Music Collection (00FC)","DVD (0027)"};
+const char* const kAudioSourceAbout[]={"Override Online Entertainment (F3)","Override Rear-seat Entertainment (F6)",
+                                        "Route phone sound through source 0123 (USB)","Route phone sound through source 0122 (USB2)",
+                                        "Route phone sound through source 00FC (Music Collection multichannel)",
+                                        "Route phone sound through source 0027 (DVD multichannel)"};
 const char* const kVolumeValues[]={"bmw","compact","off"};         // nbt_decoder: the volume popup
 const char* const kVolumeShown[]={"Regular","Compact","Disabled"};
 const char* const kVolumeAbout[]={"Displays a BMW-like overlay over the image","Displays a compact overlay at the top of the image",
@@ -196,7 +199,7 @@ const char* const kBmwAbout[]={"Go back to the previous screen in iDrive","Opens
 const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46,false,kOpenValues,kOpenShown,kOpenShown,kOpenAbout},
                          {"drive-side","Driver side",3,0,4020,48,false,kSideValues,kSideShown,kSideTitles,kSideAbout},
                          {"color-scheme","Suggested Appearance",3,0,4040,49,false,kSchemeValues,kSchemeShown,kSchemeShown,kSchemeAbout},
-                         {"audio-source","Playback method",2,0,4060,57,false,kAudioSourceValues,kAudioSourceShown,kAudioSourceShown,kAudioSourceAbout},
+                         {"audio-source","Playback method",6,0,4060,57,false,kAudioSourceValues,kAudioSourceShown,kAudioSourceShown,kAudioSourceAbout},
                          {"decoder.volpill","Show volume changes",3,0,4080,64,false,kVolumeValues,kVolumeShown,kVolumeShown,kVolumeAbout},
                          {"mini-screen","Layout",3,0,4100,69,false,kLayoutValues,kLayoutShown,kLayoutShown,kLayoutAbout},
                          {"maintain-bt-on","Keep phone connected",2,0,4120,72,false,kBtValues,kBtShown,kBtShown,kBtAbout},
@@ -213,8 +216,10 @@ static inline unsigned choiceListAction(const Choice& c) { return c.base+9; }
 // Four of them are not one file with the value (choiceGet / choiceSet keep each consistent):
 //   "Playback method" (kAudioSourceChoice): the main audio source the phone's sound plays as, F3 (iDrive's Online
 //     Entertainment 1, input_multich_0, the default: Automatic) or F6 (Online Entertainment 2, input_stereo_1, as
-//     until 2026-12-06: Legacy), for a car without sound on F3. native_service reads audio-source once at its start
-//     (so: after a reboot). With F6 this plugin still takes over Multimedia's Online Entertainment row.
+//     until 2026-12-06: Legacy), for a car without sound on F3. Experimental options 0123 (USB), 0122 (USB2) and
+//     00FC (Music Collection multichannel) route the phone sound through NBTMediaMainApp's sources instead of F3/F6.
+//     native_service reads audio-source once at its start (so: after a reboot). With F6 this plugin still takes over
+//     Multimedia's Online Entertainment row.
 //   "Show volume changes" (kVolumeChoice): Regular (BMW's popup, no file), Compact (decoder.volpill: PR 148's top
 //     pill) or Disabled (decoder.novolume); nbt_decoder reads each file every second.
 //   "Layout" (kLayoutChoice): Full screen (no file), Split screen (split800: the 800x480 picture at the left, iDrive's
