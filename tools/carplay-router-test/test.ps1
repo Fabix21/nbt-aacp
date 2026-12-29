@@ -14,16 +14,18 @@ try {
     foreach ($phase in @('stereo','5.1')) {
         Write-Host "`nPHASE $phase" -ForegroundColor Cyan
         Write-Host "Disconnect CarPlay. Select and play the $phase file in BMW's native player."
-        Write-Host 'Connect CarPlay, play audio for a few seconds, then press Enter immediately.'
-        Write-Host 'Enter the SSH password if requested. Do not disconnect or restart the car.'
-        Read-Host 'Press Enter to capture now' | Out-Null
+        Write-Host 'Keep CarPlay disconnected for now. Enter the SSH password if requested.'
+        Write-Host 'After CONNECT NOW, connect CarPlay and start audio immediately.'
+        Read-Host 'Press Enter when the native track is playing' | Out-Null
         $file = Join-Path $dir "$session-$phase.txt"
-        $remote = 'echo NBT_SLOG_BEGIN; sloginfo; rc=$?; echo NBT_SLOG_END_RC_$rc; exit $rc'
+        $remote = 'echo NBT_CAPTURE_ARMED; sleep 30; echo NBT_SLOG_BEGIN; sloginfo; rc=$?; echo NBT_SLOG_END_RC_$rc; exit $rc'
         $writer = New-Object System.IO.StreamWriter($file, $false, (New-Object System.Text.UTF8Encoding($false)))
         $ok = $false
         try {
             & $ssh -T -p $number -o ConnectTimeout=8 -o ConnectionAttempts=1 -o HostKeyAlgorithms=+ssh-rsa -o MACs=+hmac-sha1 $hostName $remote | ForEach-Object {
                 $writer.WriteLine([string]$_)
+                if ($_ -eq 'NBT_CAPTURE_ARMED') { Write-Host 'CONNECT NOW: connect CarPlay and play audio. Capturing in 30 seconds.' -ForegroundColor Yellow }
+                if ($_ -eq 'NBT_SLOG_BEGIN') { Write-Host 'Collecting system log. Please wait...' }
                 if ($_ -eq 'NBT_SLOG_END_RC_0') { $ok = $true }
             }
             $code = $LASTEXITCODE
