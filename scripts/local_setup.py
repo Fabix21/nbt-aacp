@@ -171,9 +171,8 @@ def marks():
     return tuple("\033[%sm%s\033[0m" % (code, symbol) for code, symbol in zip(("32", "31"), symbols))
 
 
-def checklist():
-    """Check every file the build needs, all of them required; print the list only when one is missing. Returns True
-    when all are there."""
+def checklist(require_password=False):
+    """Check build prerequisites, including the car password only when installing."""
     windows = os.name == "nt"
     sdp, configuration = build_qnx.find_sdp(), build_qnx.find_configuration()
     items = [
@@ -190,8 +189,9 @@ def checklist():
         ((AA_PEM / "cert.pem").is_file(), "local/pem/cert.pem  (Android Auto identity)"),
         ((AA_PEM / "key.pem").is_file(), "local/pem/key.pem"),
         ((AA_PEM / "ca.pem").is_file(), "local/pem/ca.pem"),
-        (PASSWORD.is_file(), "local/password.txt  (the car's SSH password)"),
     ]
+    if require_password:
+        items.append((PASSWORD.is_file(), "local/password.txt  (the car's SSH password)"))
     if not windows:
         items.append((shutil.which("git") is not None, "git on PATH"))
     if all(there for there, _ in items):

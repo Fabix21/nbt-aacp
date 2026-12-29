@@ -1048,6 +1048,18 @@ static struct out g_main = {"main", "", 0, 0, 0, 0, 0, 0, 0, 0}, g_prompt = {"pr
 static pthread_t g_main_thread, g_prompt_thread;
 static int g_running, g_prompt_on;
 static volatile int g_audio_stop;
+
+/* The 6ch probe had to use the factory output mode to be heard on USB/HDD multichannel sources:
+ * cookie 0x0ABABABA, flags 0xb0c00800, A2I_Client_Start after the second accepted write. F3 uses
+ * the upstream first-write stereo layout flag and automatic start. */
+static int main_factory(void)
+{
+    return g_opt.aux_source == 0x123 || g_opt.aux_source == 0x122 || g_opt.aux_source == 0xFC || g_opt.aux_source == 0x27;
+}
+static int factory_out(const struct out *o)
+{
+    return o == &g_main && o->multich && main_factory();
+}
 static int g_elsewhere, g_ready;   /* prompts to the prompt output / b8 is built; under g_m */
 static double g_duck = 1.0;
 
@@ -1070,7 +1082,7 @@ static int out_open_with(struct out* o, unsigned buffers, unsigned stereo_rate)
     c.rate = o->rate;
     c.endpoint = o->endpoint;
     c.interleaved = 1;
-    c.cookie = 0x05555555;
+    c.cookie = factory_out(o) ? 0x0ABABABAu : 0x05555555u;
     c.timeout_ms = 2000;
     o->h = 0;
     o->primed = 0;
@@ -1452,11 +1464,33 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
         return 0;
     }
     asked = ms_now();   /* the next package is due one package time after this one was asked for, not after it was filled */
+    if (size != 4096 || size % o->frame_bytes) {
+        say("audio: invalid A2I buffer size %u", (unsigned)size);
+        return -1;
+    }
     fill((short*)b, (unsigned)(size / o->frame_bytes));
+#ifndef CP103_OFFLINE
     if (!g_calls)   /* the web page's copy, only while somebody listens there; never a call */
         nbt_sound_put(o == &g_prompt ? NBT_SOUND_PROMPT : NBT_SOUND_MAIN, (const int16_t*)b, (unsigned)(size / o->frame_bytes),
                       o->frame_bytes / 2, o->rate);
-    r = g_a2i.write(o->h, b, size, o->multich && !o->primed ? MULTI_STEREO : 0);
+#endif
+    /* F3 keeps the upstream first-write stereo layout flag. The multichannel
+     * USB/HDD sources (0123/0122/00FC/0027) need the 5.1 layout flag and an
+     * explicit factory Start after the second write. */
+    {
+        unsigned flags = 0;
+        if (factory_out(o))
+            flags = 0xb0c00800u;
+        else if (o->multich && !o->primed)
+            flags = MULTI_STEREO;
+        r = g_a2i.write(o->h, b, size, flags);
+        if (r == 0 && factory_out(o) && o->primed == 1) {
+            r = g_a2i.start(o->h);
+            say("audio: main factory A2I start rc=%d (after 2 writes, flags 0x%08x)", r, flags);
+            if (r)
+                return -1;
+        }
+    }
     if (r) {
         say("audio: %s output: write failed (%d)", o->name, r);
         sleep_ms(20);
@@ -1549,9 +1583,64 @@ static void rs_fill(struct rate_step* rs, void (*mix)(short*, unsigned), unsigne
     }
 }
 
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+#include "cp103.h"
+/* The CP103 profile is L R C Ls Rs LFE on 2..7.
+ * The voice and prompt queues stay in the original 44.1 kHz mixer. */
+static double buffered_gain=1;
+static void mix_buffered(short *o,unsigned frames,int speech)
+{
+    unsigned i,j;
+    pthread_mutex_lock(&g_m);
+    for(i=0;i<frames;i++,o+=8){
+        int l=0,r=0,v;
+        int prompt=!g_elsewhere && q_take_prompts(&l,&r);
+        double target=g_calls?0.0:(speech || prompt)?0.25:1.0;
+        if(g_calls) buffered_gain=0;
+        else if(buffered_gain>target){
+            buffered_gain-=1.0/882;
+            if(buffered_gain<target) buffered_gain=target;
+        }else if(buffered_gain<target){
+            buffered_gain+=1.0/8820;
+            if(buffered_gain>target) buffered_gain=target;
+        }
+        for(j=2;j<8;j++){
+            v=(int)(o[j]*buffered_gain*g_gain_q12/4096.0);
+            clamp(&v);
+            o[j]=(short)v;
+        }
+        /* Separate two-channel monitor. Exclude LFE. */
+        v=(int)(0.4*o[2]+0.28*(o[4]+o[5]))+l;clamp(&v);o[0]=(short)v;
+        v=(int)(0.4*o[3]+0.28*(o[4]+o[6]))+r;clamp(&v);o[1]=(short)v;
+        v=o[2]+l;clamp(&v);o[2]=(short)v;
+        v=o[3]+r;clamp(&v);o[3]=(short)v;
+    }
+    pthread_mutex_unlock(&g_m);
+}
+#endif
 static void fill_multi(short* o, unsigned frames)
 {
+#if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
+    int speech=0;
+    if(RATE==MULTI_RATE && frames<=4096 && airplay_buffered_output(o,frames,&speech)>=0){
+        unsigned i;
+        mix_buffered(o,frames,speech);
+        /* F3 carries the stereo monitor only. Never mirror onto real APAC slots. */
+        if(!main_factory())
+            for(i=0;i<frames;i++) memset(o+8*i+2,0,6*sizeof *o);
+        return;
+    }
+#endif
+    unsigned i;
     rs_fill(&g_rs, mix_main, MULTI_RATE, MULTI_CHANNELS, o, frames);
+    /* Stereo fallback on the multichannel USB/HDD sources: the probe showed slots 2-7 are heard (slots 0-1 were
+     * silent), while rs_fill puts stereo in 0-1. Mirror L/R to 2-3 so the front pair is heard with 0xb0c00800.
+     * (CP103's 6-channel path writes its own slots; this is only the no-CP103 stereo fallback.) */
+    if (g_opt.aux_source == 0x123 || g_opt.aux_source == 0x122 || g_opt.aux_source == 0xFC || g_opt.aux_source == 0x27)
+        for (i = 0; i < frames; ++i) {
+            o[8 * i + 2] = o[8 * i];
+            o[8 * i + 3] = o[8 * i + 1];
+        }
 }
 
 static void fill_prompt(short* o, unsigned frames)   /* at the mix's own rate every frame as it is */
@@ -1616,7 +1705,11 @@ static void* main_thread(void* arg)
             }
         }
         if (g_main.h) {
-            pump(&g_main, fill);
+            if (pump(&g_main, fill) < 0) {
+                flag_clear(OUT_OPEN_FLAG);
+                out_close(&g_main);
+                retry_open = ms_now() + 250;
+            }
         } else {
             mix_main(discard, (unsigned)RATE / 50);   /* 20 ms: drain queues so media never backs up */
             sleep_ms(20);
@@ -1788,3 +1881,7 @@ void audio_stop(void)
     flag_clear(OUT_OPEN_FLAG);
     g_running = 0;
 }
+#ifdef CP103_OFFLINE
+#include "../../offline/voice_test.inc"
+#include "../../offline/a2i_test.inc"
+#endif

@@ -4,6 +4,12 @@
 /local.7z
 /build/
 
+# CP103 build/test output and external reference checkouts.
+/references/
+/fc-diag/
+/offline/out/
+/offline/fc-diag/
+
 # Keys and host pinning
 *.pem
 *.ppk

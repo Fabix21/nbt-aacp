@@ -516,6 +516,36 @@ static void three_writes(int multich)
         pump(&o, silence);
 }
 
+/* A slow fill must not be added to the interval before the next package. */
+static void slow_fill(short* o, unsigned frames)
+{
+    (void)o, (void)frames;
+    g_clock += 7;
+}
+static void pump_timing_check(void)
+{
+    struct out o;
+    memset(&o, 0, sizeof(o));
+    o.name = "timing";
+    o.multich = 1;
+    o.frame_bytes = 2 * MULTI_CHANNELS;
+    o.buffers = 3;
+    o.primed = 2;
+    o.package_ms = 20;
+    o.last_write = 1000000;
+    g_clock = 1000000;
+    g_writes = 0;
+    g_a2i.notification = dev_ready;
+    g_a2i.buffer = dev_buffer;
+    g_a2i.write = dev_write;
+    check(pump(&o, slow_fill) == 0 && g_clock == 1000018 && !g_writes,
+          "pump: waits for the current package deadline");
+    check(pump(&o, slow_fill) == 1 && g_clock == 1000025 && o.last_write == 1000018 && g_writes == 1,
+          "pump: saves time before a slow fill, not after it");
+    check(pump(&o, slow_fill) == 0 && g_clock == 1000036 && g_writes == 1,
+          "pump: next deadline excludes the fill duration");
+}
+
 /* 15. the prompt output's rate: the mix's own; 48 kHz if the input refuses that; the main output on input_stereo_1 always
  * 48 kHz */
 static unsigned g_opened[4], g_opens, g_refuse;
@@ -614,6 +644,7 @@ int main(void)
     check(g_flags[0] == 0xb0100800u && !g_flags[1] && !g_flags[2], "f3's input: the first package says stereo, 44.1 kHz");
     three_writes(0);
     check(!g_flags[0] && !g_flags[1] && !g_flags[2], "a stereo input: no layout");
+    pump_timing_check();
 
     /* 3. a tone the whole way, at both mix rates */
     printf("      tone      mix 44.1 kHz: level, rest      mix 48 kHz (as it was): level, rest\n");

@@ -367,7 +367,8 @@ check(files[m.NATIVE_DIR[1:] + '/native.log'] == b'ok\n', 'zip: a file without p
 privacy = files['privacy.txt'].decode()
 check(m.RT_DIR[1:] + '/logs/capture-last.log: street name x1' in privacy and 'native.log' not in privacy,
       'zip: privacy.txt names the changed files')
-check(m.tr('privacy_done') % 6 in said, 'zip: the window says how many places')
+# one more than before: the audio-filtered slog-audio.txt carries the same mock "BMW 12345" line as slog.txt
+check(m.tr('privacy_done') % 7 in said, 'zip: the window says how many places')
 
 print('FAILED: %d' % len(FAILED) if FAILED else 'all passed')
 sys.exit(1 if FAILED else 0)

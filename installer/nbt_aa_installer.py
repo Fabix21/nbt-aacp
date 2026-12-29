@@ -1066,7 +1066,9 @@ def save_logs(nbt, log, target_zip, root=''):
             sources += [directory + '/' + name for name in listing(nbt, directory)]
     sources += ['/fs/ram3/nbt-aa-plugin.log', '/fs/ram3/nbt-aa-boot.log', '/fs/ram3/nbt-aa-state', '/fs/ram3/nbt-cluster.log',
                 NATIVE_DIR + '/native.log', NATIVE_DIR + '/wifi.log', NATIVE_DIR + '/wifi.log.1', NATIVE_DIR + '/iapgate.log', NATIVE_DIR + '/btlink.log', '/fs/ram3/nbt-keygen.log', SLOT_INFO, SRM_MARK, SRM_LOG, root + SRM_CFG, root + SLOT_FILE, root + RT_DIR + '/slot-a/version',
-                root + RT_DIR + '/slot-b/version', root + UPDATE_DIR + '/request', root + UPDATE_DIR + '/slot/version', root + RT_DIR + '/vid.dpi', '/fs/ram3/nbt-reboot.log']
+                root + RT_DIR + '/slot-b/version', root + UPDATE_DIR + '/request', root + UPDATE_DIR + '/slot/version', root + RT_DIR + '/vid.dpi', '/fs/ram3/nbt-reboot.log',
+                # which audio source the helper asked for and whether the sound output was open (read-only state)
+                '/fs/ram3/nbt-aa-source', '/fs/ram3/nbt-aa-auxsource', '/fs/ram3/nbt-aa-out-open', '/fs/ram3/nbt-aa-out-want']
     # this boot's session logs as they are now, from RAM (2026-12-13): logs/ has only the copy boot.sh makes when the
     # state changes (<kind>-last.log: not the end of a session still running, and of two sessions only the last), and
     # knob-tail.log 200 lines, often only MOST traffic. Every session's (until 2026-12-24 the two newest: the one
@@ -1129,6 +1131,14 @@ def save_logs(nbt, log, target_zip, root=''):
         # never in a ZIP
         _, data, _ = nbt.run('sloginfo 2>/dev/null | tail -3000', check=False)
         add('slog.txt', data)
+        # The whole system log may be pushed past the 3000 lines above while a native USB track plays. Keep the
+        # audio-manager and A2I lines by themselves: which client attached and opened an input, with how many
+        # channels and NewTRF/CC, and the source/MME/AudioProcess messages around it. Reads only.
+        _, data, _ = nbt.run(
+            "sloginfo 2>/dev/null | grep -i -e A2I -e io-amp -e io-nme -e cinemo -e AudioProcess -e 'Reserve MME' "
+            "-e Multichannel -e 'NewTRF' -e 'forceMultiChannel' -e 'AudioStreamInfo' -e 'Channels\\[0x' -e 'sourceAudioType' "
+            "-e 'SendEQ' -e AMPLIFIER | tail -2500", check=False)
+        add('slog-audio.txt', data)
         if not root:
             # why BMW's audio manager refuses F3 and F6 (ERROR 42): they are the online music sources, ready only when
             # the media database has the OnlineEntertainment slot; and which io-amp input each zone plays into
@@ -1137,7 +1147,8 @@ def save_logs(nbt, log, target_zip, root=''):
                     '; '.join('LD_LIBRARY_PATH=/lib:/usr/lib /bin/qdbc -dmme "%s"' % q for q in (
                         'SELECT * FROM slots', 'SELECT * FROM outputdevices', 'SELECT * FROM zoneoutputs',
                         'SELECT * FROM _custom_info_', "SELECT slotid, available, active FROM mediastores WHERE slotid "
-                        "IN (SELECT slotid FROM slots WHERE name = 'OnlineEntertainment')"))
+                        "IN (SELECT slotid FROM slots WHERE name = 'OnlineEntertainment')",
+                        'SELECT slotid, available, active FROM mediastores'))
                     + '; ls -l /mnt/quota/mm/OnlineEntertainment', timeout=20, check=False)
             except InstallError as exc:            # the database busy: the other logs are still worth saving
                 data, err = b'', str(exc).encode()
