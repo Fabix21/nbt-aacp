@@ -39,11 +39,14 @@ the workflow file on the default branch for manual dispatch to appear; use a
 branch push until that prerequisite is met. It produces an Actions artifact,
 retained for seven days, and never creates a GitHub Release.
 
-Configure repository Actions secrets `VM_ARCHIVE_URL` and `RES_7Z_PASSWORD`
-as for upstream: the URL points to a privately hosted encrypted `local.7z`;
-its `hmi-libs` folder must be a sibling of `QNX650`, `qnxconfig`, and `pem`.
-Provision it only where permitted and do not commit it. The build downloads
-the exact decoder commit above and the SHA-256-pinned NBT toolchain 1.6.0.
+The build reads encrypted, split inputs from the separate private repository
+`Fabix21/nbt-cp103-build-inputs`, pinned to a specific commit. The repo uses a
+read-only deploy key stored as the `CP103_INPUTS_DEPLOY_KEY` Actions secret;
+`RES_7Z_PASSWORD` holds the archive password. The workflow reassembles the
+archive and verifies its SHA-256 before extraction. `hmi-libs`, `QNX650`,
+`qnxconfig`, and `pem` are siblings in that encrypted archive. Provision
+these files only where permitted and never commit plaintext copies. The build
+also downloads the exact decoder commit above and the SHA-256-pinned NBT toolchain 1.6.0.
 After the normal build it builds the production CP103 binary, verifies its
 markers, updates and checks the payload manifest, runs installer tests, then
 verifies that the final PyInstaller EXE contains the same CP103 binary.

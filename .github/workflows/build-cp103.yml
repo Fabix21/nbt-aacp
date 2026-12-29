@@ -29,18 +29,26 @@ jobs:
         with:
           python-version: '3.12'
 
-      # These are the same private build inputs used by the upstream Windows build.
+      - name: Fetch encrypted private build inputs
+        uses: actions/checkout@v6
+        with:
+          repository: Fabix21/nbt-cp103-build-inputs
+          ref: 9c728ac59799181c31bd6ee2595cb8299f65e42e
+          ssh-key: ${{ secrets.CP103_INPUTS_DEPLOY_KEY }}
+          persist-credentials: false
+          path: local/private-build-inputs
+
+      # The private repository contains only the encrypted archive split into Git-sized chunks.
       - name: Restore private build inputs
         shell: bash
         env:
-          VM_ARCHIVE_URL: ${{ secrets.VM_ARCHIVE_URL }}
           RES_7Z_PASSWORD: ${{ secrets.RES_7Z_PASSWORD }}
         run: |
           set -euo pipefail
-          test -n "$VM_ARCHIVE_URL" || { echo 'Missing secret VM_ARCHIVE_URL'; exit 1; }
           test -n "$RES_7Z_PASSWORD" || { echo 'Missing secret RES_7Z_PASSWORD'; exit 1; }
           mkdir -p "$RUNNER_TEMP/cp103-local" local
-          curl -fsSL -o "$RUNNER_TEMP/cp103-local.7z" "$VM_ARCHIVE_URL"
+          cat local/private-build-inputs/local.7z.part??? > "$RUNNER_TEMP/cp103-local.7z"
+          echo '763a85c9b978a79857314835f09875b7fbe3a1d8616c3341ce70fab63ee6bc17  '"$RUNNER_TEMP/cp103-local.7z" | sha256sum -c -
           7z x -bso0 -bsp0 -p"$RES_7Z_PASSWORD" -o"$RUNNER_TEMP/cp103-local" "$RUNNER_TEMP/cp103-local.7z"
           rm "$RUNNER_TEMP/cp103-local.7z"
           libs=$(find "$RUNNER_TEMP/cp103-local" -type d -name hmi-libs | head -n 1)
