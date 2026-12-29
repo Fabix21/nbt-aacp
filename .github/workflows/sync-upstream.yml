@@ -46,7 +46,7 @@ jobs:
           head=$(git rev-parse HEAD)
           # A push by GITHUB_TOKEN does not fire the push workflow. Dispatch it explicitly.
           # Also recover from a previous successful push whose dispatch failed.
-          existing=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-cp103.yml --branch fabix/cp103-51-public --limit 50 --json headSha --jq ".[.[] | select(.headSha == \"$head\")] | length")
+          existing=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-cp103.yml --branch fabix/cp103-51-public --limit 50 --json headSha | jq --arg head "$head" '[.[] | select(.headSha == $head)] | length')
           if [ "$existing" = 0 ]; then
             gh workflow run build-cp103.yml --repo "$GITHUB_REPOSITORY" --ref fabix/cp103-51-public
             echo "Dispatched build for $head after upstream $tag."
