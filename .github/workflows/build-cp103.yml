@@ -10,7 +10,7 @@ on:
       - 'docs/**'
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: cp103-${{ github.ref }}
@@ -114,19 +114,31 @@ jobs:
           python -m pip install 'pyinstaller>=6,<7' 'paramiko>=3.4,<4'
           if ($LASTEXITCODE -ne 0) { throw 'Installer dependencies failed' }
           ./installer/build_windows.ps1 -Python (Get-Command python).Source
-          $exe = 'installer/dist/NBT-AndroidAuto-Installer.exe'
-          python scripts/verify_cp103_exe.py $exe
+          $folder = 'installer/dist/NBT-AndroidAuto-Installer'
+          $exe = Join-Path $folder 'NBT-AndroidAuto-Installer.exe'
+          if (!(Test-Path $exe)) { throw 'Packaged installer missing' }
+          python scripts/verify_cp103_directory.py (Join-Path $folder '_internal/payload')
           if ($LASTEXITCODE -ne 0) { throw 'Packaged installer failed CP103 verification' }
           New-Item -ItemType Directory -Force artifacts | Out-Null
-          $dest = 'artifacts/NBT-AndroidAuto-CP103-5.1-{0}-{1}.exe' -f $env:GITHUB_RUN_NUMBER, $env:GITHUB_SHA.Substring(0,8)
-          Copy-Item $exe $dest
+          $dest = 'artifacts/NBT-AndroidAuto-CP103-5.1-{0}-{1}-windows.zip' -f $env:GITHUB_RUN_NUMBER, $env:GITHUB_SHA.Substring(0,8)
+          Compress-Archive -Path $folder -DestinationPath $dest
           $hash = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $([IO.Path]::GetFileName($dest))" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
 
-      - name: Upload installer (no release)
+      - name: Upload installer artifact
         uses: actions/upload-artifact@v6
         with:
           name: NBT-CP103-5.1-${{ github.run_number }}-${{ github.sha }}
           path: artifacts/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish experimental prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = 'cp103-{0}-{1}' -f $env:GITHUB_RUN_NUMBER, $env:GITHUB_SHA.Substring(0,8)
+          $assets = @(Get-ChildItem artifacts -File | ForEach-Object { $_.FullName })
+          gh release create $tag @assets --target $env:GITHUB_SHA --prerelease --title "CP103 5.1 build $env:GITHUB_RUN_NUMBER" --notes "Experimental build from $env:GITHUB_SHA. The car's native 5.1 track is still required. Test in the vehicle."
+          if ($LASTEXITCODE -ne 0) { throw 'Prerelease publication failed' }

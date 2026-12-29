@@ -11,6 +11,7 @@
 - [Retrofitted 6WB: no arrows](#retrofitted-6wb-no-arrows)
 - [ConnectedDrive stopped working](#connecteddrive-stopped-working)
 - [Installer messages](#installer-messages)
+- [Your antivirus says the installer is a trojan](#your-antivirus-says-the-installer-is-a-trojan)
 
 Not in here, or it didn't help? [Report it with the logs](../README.md#reporting-problems).
 
@@ -64,8 +65,7 @@ It isn't running at all:
 **A new version only goes in when the head unit really restarts.** Ignition off and on again isn't enough: it stays awake for a few
 minutes. Any one of these does it, but not while the box on the screen is counting down its 2 minutes:
 
-- **With the installer and an ENET cable**, no SSH or password needed. Ignition on, set **Method** to **SSH (head unit)**, leave the
-  password empty and click **Reboot head unit**. The log then says `the head unit accepted the reset`. If it says
+- **With the installer and an ENET cable**, no SSH or password needed. Ignition on and click **Reboot head unit**. The log then says `the head unit accepted the reset`. If it says
   `No gateway found`, check the cable and the ignition, and let the installer through the Windows firewall.
 - **Let the car go to sleep.** Lock it, keep the key well away and wait until the Start/Stop button and the light switch are dark.
   Often that takes 3 to 10 minutes, give it 30 to be sure, or leave it overnight. Then turn the ignition on.
@@ -149,3 +149,14 @@ running and the half-copied one is never started. Fix what the table says and cl
 
 If the same error keeps coming back, click **Save diagnostic logs** and attach the zip to a
 [bug report](https://github.com/valinet/nbt-aacp/discussions/new?category=bug-reports).
+
+## Your antivirus says the installer is a trojan
+
+Up to 2026.12.29.199 the Windows installer was a single `.exe` that unpacks the car's programs out of itself when it starts, and it isn't
+signed. Malware often looks like that from the outside, so Microsoft Defender and Bitdefender remove it. Newer versions come as a
+normal folder in a zip, with nothing packed into the `.exe`.
+
+You don't have to take our word for it. All the code is in this repository, GitHub builds every release from it (each release links its
+build, with the full log), and `SHA256SUMS.txt` shows whether your download is that file. If you don't want an `.exe` at all, use the
+[Python version](../installer/README.md#without-the-app-windows-macos-linux): the same installer as plain text you can read.
+If a version after 2026.12.29.199 is still removed, tell us the name your antivirus gives it.
