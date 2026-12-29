@@ -1,19 +1,18 @@
-NBT - diagnostyka przelaczania stereo / 5.1 przez ENET
+NBT - stereo / 5.1 switching diagnostics over ENET
 
-1. Na postoju podlacz laptop przez ENET, wlacz iDrive i podlacz pendrive
-   z plikami 2.0 i 5.1. W odtwarzaczu BMW wlacz plik stereo.
-2. Uruchom START.bat. Domyslny adres SSH to root@169.254.199.99,
-   port 22. Jesli SSH poprosi, potwierdz klucz i wpisz haslo lokalnie.
-3. Gdy pojawi sie START TESTU, przelacz w BMW 2.0 -> 5.1 -> 2.0.
-   Mozesz powtorzyc. Nagranie trwa 60 sekund.
-4. Po sladzie program pobiera systemowy sloginfo (bez filtrowania).
-   Zaczekaj do zakonczenia i wyslij plik z folderu Pulpit\NBT-Trace-51.
-   Przed publicznym udostepnieniem sprawdz go: moze zawierac nazwy
-   utworow, dane telefonu lub inne dane osobiste. Log nie jest anonimizowany.
+1. Park the vehicle, connect the laptop via ENET and switch on iDrive.
+   Prepare 2.0 and 5.1 files in the BMW player, on USB or Music Collection.
+   Select the stereo file.
+2. Run START.bat. The default SSH address is root@169.254.199.99, port 22.
+   If prompted, confirm the host key and enter the password locally.
+3. When START TEST appears, switch 2.0 -> 5.1 -> 2.0 in the BMW player.
+   Repeat if desired. The trace runs for 60 seconds.
+4. The tool then collects the full, unfiltered sloginfo system log. Wait for
+   completion and send the file from Desktop\NBT-Trace-51 for analysis.
+   Review it before sharing: it may contain track names, phone information
+   or other personal data. The log is not anonymized.
 
-Wymagany Windows z wbudowanym klientem OpenSSH oraz dzialajacy dostep
-SSH do NBT. Narzedzie uruchamia istniejace nbt_knob w trybie --trace,
-ze wskazaniem oddzielnego FIFO; nie instaluje plikow w samochodzie.
-Slad MOST i sloginfo sa zapisywane bezposrednio na laptopie. Jesli zapis jest niekompletny,
-przekaz rowniez ten plik oraz komunikat bledu. Samochod nie byl testowany
-podczas przygotowywania narzedzia.
+Requires Windows with the OpenSSH client and working SSH access to the NBT.
+The tool runs the installed nbt_knob in --trace mode with a separate FIFO;
+it does not install files on the vehicle. MOST and system logs are saved
+directly on the laptop. If capture is incomplete, share the file and error.
