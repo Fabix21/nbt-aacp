@@ -73,7 +73,9 @@ jobs:
           Invoke-WebRequest -Uri $url -OutFile $zip
           if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '75E60D18931D49A768D58526C36FB1A9C0C7F5969528A19C59165E48C907281C') { throw 'Toolchain SHA-256 mismatch' }
           $dir = Join-Path $env:RUNNER_TEMP 'cp103-toolchains'
-          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          # Some unused Linux headers differ only in case; .NET Expand-Archive fails on Windows.
+          7z x -y -aoa "-o$dir" $zip | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Toolchain extraction failed' }
           $tc = Join-Path $dir 'nbt-toolchain-1.6.0'
           if (!(Test-Path (Join-Path $tc 'bin/clang.exe'))) { throw 'Toolchain directory not found' }
           "NBT_TOOLCHAIN=$tc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
