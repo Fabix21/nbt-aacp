@@ -16,7 +16,7 @@ not part of this branch.
 
 The upstream `build_all.py` builds the normal CarPlay program, **not** the
 CP103 variant. The stock upstream build workflow is disabled on this fork to
-avoid labelling a stereo-only installer as a 5.1 build. The local experimental
+avoid labelling a stereo-only installer as a 5.1 build. The experimental
 build used a full upstream build, then `offline/build_fc.py` with the matching
 `NBT_DEPS_CACHE`, external `NBT_APAC_REF`, and `NBT_TOOLCHAIN`. The resulting
 `nbt_carplay` was inserted into the installer payload and its manifest size
@@ -30,6 +30,29 @@ AACP uses PolyForm Noncommercial. The combined binary's licensing and the
 rights to the decoder's inputs and other build dependencies need review before
 distributing installers or publishing automated build artifacts. Separately,
 the upstream Windows build needs a QNX SDK and private build inputs.
+
+## GitHub Actions
+
+`Build experimental CP103 5.1` runs on pushes to `fabix/**` (except
+documentation-only changes) and supports `workflow_dispatch`. GitHub requires
+the workflow file on the default branch for manual dispatch to appear; use a
+branch push until that prerequisite is met. It produces an Actions artifact,
+retained for seven days, and never creates a GitHub Release.
+
+Configure repository Actions secrets `VM_ARCHIVE_URL` and `RES_7Z_PASSWORD`
+as for upstream: the URL points to a privately hosted encrypted `local.7z`;
+its `hmi-libs` folder must be a sibling of `QNX650`, `qnxconfig`, and `pem`.
+Provision it only where permitted and do not commit it. The build downloads
+the exact decoder commit above and the SHA-256-pinned NBT toolchain 1.6.0.
+After the normal build it builds the production CP103 binary, verifies its
+markers, updates and checks the payload manifest, runs installer tests, then
+verifies that the final PyInstaller EXE contains the same CP103 binary.
+
+Actions artifacts are accessible to people with repository read access; in a
+public repository they are not a substitute for private storage. The EXE may
+include private PEM/build inputs. Confirm distribution rights and artifact
+access before enabling this workflow or uploading credentials. The first run
+must be checked in Actions; an uploaded artifact is not an in-car test.
 
 For a new upstream version, merge the chosen upstream release into a new fork
 branch, resolve the CarPlay/knob/settings conflicts, run the tests and verify

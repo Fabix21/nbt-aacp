@@ -1,0 +1,122 @@
+name: Build experimental CP103 5.1
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'fabix/**'
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cp103-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      # These are the same private build inputs used by the upstream Windows build.
+      - name: Restore private build inputs
+        shell: bash
+        env:
+          VM_ARCHIVE_URL: ${{ secrets.VM_ARCHIVE_URL }}
+          RES_7Z_PASSWORD: ${{ secrets.RES_7Z_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$VM_ARCHIVE_URL" || { echo 'Missing secret VM_ARCHIVE_URL'; exit 1; }
+          test -n "$RES_7Z_PASSWORD" || { echo 'Missing secret RES_7Z_PASSWORD'; exit 1; }
+          mkdir -p "$RUNNER_TEMP/cp103-local" local
+          curl -fsSL -o "$RUNNER_TEMP/cp103-local.7z" "$VM_ARCHIVE_URL"
+          7z x -bso0 -bsp0 -p"$RES_7Z_PASSWORD" -o"$RUNNER_TEMP/cp103-local" "$RUNNER_TEMP/cp103-local.7z"
+          rm "$RUNNER_TEMP/cp103-local.7z"
+          libs=$(find "$RUNNER_TEMP/cp103-local" -type d -name hmi-libs | head -n 1)
+          test -n "$libs" || { echo 'Archive has no hmi-libs'; exit 1; }
+          shopt -s dotglob
+          mv "$(dirname "$libs")"/* local/
+          rm -rf "$RUNNER_TEMP/cp103-local"
+
+      - name: Fetch pinned APAC decoder
+        uses: actions/checkout@v6
+        with:
+          repository: luka-dev/mib2q-carplay-rgi
+          ref: ac6817a38d68e34a8e8d38f08e84f2a08644af89
+          path: references/mib2q-apac
+          persist-credentials: false
+
+      - name: Install pinned NBT toolchain
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/NBTFoundry/toolchains/releases/download/v1.6.0/nbt-toolchain-1.6.0-windows-x86_64.zip'
+          $zip = Join-Path $env:RUNNER_TEMP 'nbt-toolchain.zip'
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '75E60D18931D49A768D58526C36FB1A9C0C7F5969528A19C59165E48C907281C') { throw 'Toolchain SHA-256 mismatch' }
+          $dir = Join-Path $env:RUNNER_TEMP 'cp103-toolchains'
+          Expand-Archive -LiteralPath $zip -DestinationPath $dir
+          $tc = Join-Path $dir 'nbt-toolchain-1.6.0'
+          if (!(Test-Path (Join-Path $tc 'bin/clang.exe'))) { throw 'Toolchain directory not found' }
+          "NBT_TOOLCHAIN=$tc" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "NBT_APAC_REF=$env:GITHUB_WORKSPACE\references\mib2q-apac" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "NBT_QNX650=$env:GITHUB_WORKSPACE\local\QNX650" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Visual C++ 2010 runtime for yasm
+        shell: pwsh
+        run: |
+          choco install vcredist2010 --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw 'VC runtime install failed' }
+
+      - name: Build upstream programs and CP103
+        shell: pwsh
+        run: |
+          $version = '{0}.{1}-CP103-{2}' -f (Get-Date -AsUTC -Format 'yyyy.MM.dd'), $env:GITHUB_RUN_NUMBER, $env:GITHUB_SHA.Substring(0,8)
+          python scripts/build_all.py --version $version
+          if ($LASTEXITCODE -ne 0) { throw 'Upstream build failed' }
+          $builds = @(Get-ChildItem build -Directory -Filter 'qnx-build-*')
+          if ($builds.Count -ne 1) { throw 'Expected exactly one fresh build cache' }
+          foreach ($program in @('nbt_decoder', 'nbt_carplay', 'libnbt_a2i_shim.so')) {
+            if (!(Test-Path (Join-Path $builds[0].FullName "programs/$program"))) { throw "Missing $program" }
+          }
+          $env:NBT_DEPS_CACHE = $builds[0].FullName
+          $out = Join-Path $env:RUNNER_TEMP 'cp103-output'
+          python offline/build_fc.py $out
+          if ($LASTEXITCODE -ne 0) { throw 'CP103 build failed' }
+          python scripts/package_cp103.py (Join-Path $out 'nbt_carplay')
+          if ($LASTEXITCODE -ne 0) { throw 'CP103 payload validation failed' }
+          python installer/test_installer_guard.py
+          if ($LASTEXITCODE -ne 0) { throw 'Installer tests failed' }
+
+      - name: Package and verify Windows installer
+        shell: pwsh
+        run: |
+          python -m pip install 'pyinstaller>=6,<7' 'paramiko>=3.4,<4'
+          if ($LASTEXITCODE -ne 0) { throw 'Installer dependencies failed' }
+          ./installer/build_windows.ps1 -Python (Get-Command python).Source
+          $exe = 'installer/dist/NBT-AndroidAuto-Installer.exe'
+          python scripts/verify_cp103_exe.py $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged installer failed CP103 verification' }
+          New-Item -ItemType Directory -Force artifacts | Out-Null
+          $dest = 'artifacts/NBT-AndroidAuto-CP103-5.1-{0}-{1}.exe' -f $env:GITHUB_RUN_NUMBER, $env:GITHUB_SHA.Substring(0,8)
+          Copy-Item $exe $dest
+          $hash = (Get-FileHash $dest -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $([IO.Path]::GetFileName($dest))" | Set-Content artifacts/SHA256SUMS.txt -Encoding ascii
+
+      - name: Upload installer (no release)
+        uses: actions/upload-artifact@v6
+        with:
+          name: NBT-CP103-5.1-${{ github.run_number }}-${{ github.sha }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
