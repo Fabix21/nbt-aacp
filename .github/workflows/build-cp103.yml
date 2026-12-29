@@ -1,0 +1,11 @@
+name: Build experimental CP103 5.1
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  select-fork-branch:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo 'Select fabix/cp103-51-public when manually running this workflow.'
+          exit 1
