@@ -643,9 +643,9 @@ static void prompt_rate_checks(void)
 }
 
 #ifdef CP103_FC_DIAG
-int airplay_buffered_output(int16_t *pcm, size_t frames, int *speech)
+int airplay_buffered_output(int16_t *pcm, size_t frames, int *speech, unsigned *format)
 {
-    (void)pcm; (void)frames; (void)speech;
+    (void)pcm; (void)frames; (void)speech; (void)format;
     return -1;
 }
 
