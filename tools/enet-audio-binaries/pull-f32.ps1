@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Binary stream over one SSH connection.
 # Only read fixed audio program paths from the head unit. Save locally.
-param([switch]$Resume)
+param([switch]$Resume, [switch]$ArmOnly)
 $ErrorActionPreference = 'Stop'
 $wire = [Text.Encoding]::GetEncoding(28591)
 function Read-F32Reply([string]$Command, [int]$Seconds=45) {
@@ -50,21 +50,23 @@ function Test-F32Program([byte[]]$data, [int]$machine) {
 }
 function Save-F32Program($item, [string]$dir) {
     $log=Join-Path $dir 'report.txt'
+    $prefix=if ($item.OnArm) { 'on -f hu-jacinto ' } else { '' }
     foreach ($path in $item.Paths) {
-        # Paths are constants supplied by the script. Never use a remote filename on the PC.
-        if ($path -notmatch '^/[A-Za-z0-9_/-]+$') { throw 'Bledna sciezka.' }
+        # Dynamic long names must have passed the tighter program-specific check below.
+        if ($path -cnotmatch '^/(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-]+\z') { throw 'Bledna sciezka.' }
+        $source=if ($item.OnArm) { 'hu-jacinto:'+$path } else { $path }
         # QNX ziploader entries may be readable even though test -f is false.
         # ls is diagnostic only. Its size may describe a compressed backing file.
-        $meta=Read-F32Reply ('ls -ld '+$path+' 2>&1') 12
+        $meta=Read-F32Reply ($prefix+'ls -ld '+$path+' 2>&1') 12
         $line=($meta.Body.Trim() -replace '[^ -~]',' ')
-        Add-Content -LiteralPath $log -Encoding Ascii -Value "STAT $path rc=$($meta.Status) $($line.Substring(0,[Math]::Min(240,$line.Length)))"
-        $resp=Read-F32Reply ('cat '+$path+' 2>&1') 90
+        Add-Content -LiteralPath $log -Encoding Ascii -Value "STAT $source rc=$($meta.Status) $($line.Substring(0,[Math]::Min(240,$line.Length)))"
+        $resp=Read-F32Reply ($prefix+'cat '+$path+' 2>&1') 90
         if ($resp.Status -ne 0) {
             $reason='unknown'
             if ($resp.Body.Length -lt 512 -and $resp.Body -match '^[\x20-\x7e\r\n\t]+$') {
                 $reason=$resp.Body.Trim() -replace '[\r\n\t]+',' '
             }
-            Add-Content -LiteralPath $log -Encoding Ascii -Value "READ $path rc=$($resp.Status) $reason"
+            Add-Content -LiteralPath $log -Encoding Ascii -Value "READ $source rc=$($resp.Status) $reason"
             continue
         }
         $data=$wire.GetBytes($resp.Body)
@@ -73,13 +75,18 @@ function Save-F32Program($item, [string]$dir) {
             Add-Content -LiteralPath $log -Encoding Ascii -Value "INVALID_ELF $path bytes=$n expectedMachine=$($item.Machine)"
             continue
         }
-        $probe=Read-F32Reply ('wc -c < '+$path+' 2>/dev/null || cksum '+$path+' 2>/dev/null') 30
+        $probe=if ($item.OnArm) {
+            # Shell redirection on hu-intel would open the Intel path instead.
+            Read-F32Reply ($prefix+'cksum '+$path+' 2>/dev/null') 30
+        } else {
+            Read-F32Reply ('wc -c < '+$path+' 2>/dev/null || cksum '+$path+' 2>/dev/null') 30
+        }
         $expected=0
         if ($probe.Status -eq 0 -and $probe.Body -match '^\s*(\d+)\s*$') { $expected=[long]$Matches[1] }
         elseif ($probe.Status -eq 0 -and $probe.Body -match '^\s*\d+\s+(\d+)\s') { $expected=[long]$Matches[1] }
         if (!$expected) {
             # With no usable byte count require two identical successful reads.
-            $again=Read-F32Reply ('cat '+$path+' 2>&1') 90
+            $again=Read-F32Reply ($prefix+'cat '+$path+' 2>&1') 90
             if ($again.Status -ne 0 -or ![string]::Equals($resp.Body,$again.Body,[StringComparison]::Ordinal)) {
                 Add-Content -LiteralPath $log -Encoding Ascii -Value "RECHECK_FAILED $path bytes=$n"
                 continue
@@ -92,17 +99,70 @@ function Save-F32Program($item, [string]$dir) {
         [IO.File]::WriteAllBytes($file,$data)
         $sha=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
         Add-Content -LiteralPath (Join-Path $dir 'SHA256SUMS.txt') -Encoding Ascii -Value "$sha  $($item.Name)"
-        Add-Content -LiteralPath (Join-Path $dir 'report.txt') -Encoding Ascii -Value "OK $($item.Name) bytes=$n source=$path"
+        Add-Content -LiteralPath (Join-Path $dir 'report.txt') -Encoding Ascii -Value "OK $($item.Name) bytes=$n source=$source"
         Write-Host "OK $($item.Name) ($n B)" -ForegroundColor Green
         return $true
+    }
+    if ($item.OnArm) {
+        Add-Content -LiteralPath $log -Encoding Ascii -Value "RETRY via Qnet $($item.Name)"
+        Write-Host "Sprawdzam druga sciezke dla $($item.Name)."
+        return $false
     }
     Add-Content -LiteralPath (Join-Path $dir 'report.txt') -Encoding Ascii -Value "UNAVAILABLE $($item.Name) checked=$($item.Paths -join ',')"
     Write-Warning "Brak dostepnej kopii $($item.Name). Zachowuje pozostale pliki."
     return $false
 }
+function Get-F32ArmPaths([string]$name,[string]$log) {
+    if ($name -cnotin 'AudioProcess','dev-ioamp-router') { throw 'Nieznany plik ARM.' }
+    # Only request the executable name of these two programs, never arguments or environment.
+    $pattern='^/(?:opt|fs|bin|usr|proc/boot|boot|ram)(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*/'+[regex]::Escape($name)+'\z'
+    $found=@()
+    foreach ($query in @('pidin -n hu-jacinto','on -f hu-jacinto pidin')) {
+        $reply=Read-F32Reply ($query+' -p '+$name+" -F '%180n' 2>&1") 15
+        foreach ($line in ($reply.Body -split '\n')) {
+            $candidate='/'+$line.Trim().TrimStart('/')
+            if ($candidate.Length -le 180 -and $candidate -cmatch $pattern) {
+                $found+=$candidate
+            }
+        }
+        Add-Content -LiteralPath $log -Encoding Ascii -Value "PROCESS $query $name rc=$($reply.Status) paths=$($found -join ',')"
+        if ($found.Count) { break }
+    }
+    # Names seen in this F32's ARM watchdog dump.
+    $found+='/opt/mm/bin/'+$name
+    $found | Select-Object -Unique
+}
+function Get-F32ArmOnly([string]$dir) {
+    $log=Join-Path $dir 'report.txt'
+    $result=0
+    foreach ($name in @('AudioProcess','dev-ioamp-router')) {
+        Write-Host "Jacinto - sprawdzam sciezke $name" -ForegroundColor Cyan
+        $paths=@(Get-F32ArmPaths $name $log)
+        $file=if ($name -eq 'AudioProcess') { $name } else { 'dev-ioamp-router-arm' }
+        $item=@{Name=$file; Machine=40; Paths=$paths; OnArm=$true}
+        if (Save-F32Program $item $dir) { $result++; continue }
+        # The F32's qnet_stats_arm log identifies the full name hu-jacinto.nbt.
+        $mounted=@(foreach ($path in $paths) {
+            if ($path -ne "/opt/mm/bin/$name") { '/net/hu-jacinto'+$path }
+            '/net/hu-jacinto.nbt'+$path
+        })
+        if (Save-F32Program @{Name=$file; Machine=40; Paths=$mounted} $dir) { $result++ }
+    }
+    if ($result -lt 2) {
+        # Restrict diagnostics to the two program paths and their directory links.
+        foreach ($cmd in @('ls -ld /net/hu-jacinto/opt /net/hu-jacinto/opt/mm /net/hu-jacinto/opt/mm/bin',
+                           'on -f hu-jacinto ls -ld /opt /opt/mm /opt/mm/bin')) {
+            $resp=Read-F32Reply ($cmd+' 2>&1') 15
+            $text=$resp.Body.Trim() -replace '[^ -~]',' '
+            Add-Content -LiteralPath $log -Encoding Ascii -Value "DIR $cmd rc=$($resp.Status) $($text.Substring(0,[Math]::Min(512,$text.Length)))"
+        }
+    }
+    return $result
+}
 function Get-F32Programs([string]$dir) {
     $result=0
     $null=Read-F32Reply 'PATH=/boot/bin:/bin:/usr/bin:/opt/sys/bin:$PATH; export PATH' 100
+    if ($ArmOnly) { return (Get-F32ArmOnly $dir) }
     if (!$Resume) {
         $item=@{Name='dev-ioamp-router-intel'; Machine=3; Paths=@('/opt/sys/bin/dev-ioamp-router','/opt/mm/bin/dev-ioamp-router')}
         Write-Host 'Pobieranie dev-ioamp-router z hu-intel'
@@ -155,10 +215,11 @@ function Start-F32Copy {
     $ssh.StartInfo.RedirectStandardInput=$true
     $ssh.StartInfo.RedirectStandardOutput=$true
     $base=Join-Path $env:USERPROFILE 'NBT-Logi'
-    $dir=Join-Path $base ("F32-audio-$(Get-Date -Format yyyyMMdd-HHmmss-fff)")
+    $tag=if ($ArmOnly) { 'F32-ARM-v4' } else { 'F32-audio' }
+    $dir=Join-Path $base ("$tag-$(Get-Date -Format yyyyMMdd-HHmmss-fff)")
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $report=Join-Path $dir 'report.txt'
-    Set-Content -LiteralPath $report -Encoding Ascii -Value "F32 audio v3 $(Get-Date -Format o)"
+    Set-Content -LiteralPath $report -Encoding Ascii -Value "F32 audio v4 armOnly=$($ArmOnly.IsPresent) $(Get-Date -Format o)"
     $started=$false
     $n=0
     try {
@@ -178,7 +239,7 @@ function Start-F32Copy {
     }
     $zip=$dir+'.zip'
     Compress-Archive -LiteralPath $dir -DestinationPath $zip
-    $total=if ($Resume) {3} else {4}
+    $total=if ($ArmOnly) {2} elseif ($Resume) {3} else {4}
     if ($n -eq $total) { Write-Host "Pobrano wszystkie pliki ($n)." -ForegroundColor Green }
     else { Write-Warning 'Zapis czesciowy. W ZIP jest raport i wszystkie poprawnie pobrane pliki.' }
     Write-Host "Przekaz prywatnie ZIP: $zip" -ForegroundColor Cyan
