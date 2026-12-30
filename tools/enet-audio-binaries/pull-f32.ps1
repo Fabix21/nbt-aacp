@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Binary stream over one SSH connection.
 # Only read fixed audio program paths from the head unit. Save locally.
-param([switch]$Resume, [switch]$ArmOnly)
+param([switch]$Resume, [switch]$ArmOnly, [switch]$ArmVersion)
 $ErrorActionPreference = 'Stop'
 $wire = [Text.Encoding]::GetEncoding(28591)
 function Read-F32Reply([string]$Command, [int]$Seconds=45) {
@@ -159,9 +159,59 @@ function Get-F32ArmOnly([string]$dir) {
     }
     return $result
 }
+function Get-F32ArmVersion([string]$dir) {
+    $log=Join-Path $dir 'report.txt'
+    $node='/net/hu-jacinto'
+    $result=0
+    Write-Host 'Odczyt oznaczen wersji BMW i rozmiarow programow audio.' -ForegroundColor Cyan
+    # Keep only software labels. Never include full system logs or unrelated identifiers.
+    foreach ($root in @('',$node)) {
+        foreach ($suffix in @('/opt/sys/etc/nbt_version.txt','/fs/sda0/opt/sys/etc/nbt_version.txt','/etc/nbt_version.txt')) {
+            $path=$root+$suffix
+            $r=Read-F32Reply ('cat '+$path+' 2>/dev/null') 10
+            $labels=@([regex]::Matches($r.Body,'(?i)\b(?:NBT[_-][A-Z]\d{4,6}[A-Z0-9]?|(?:swfl|btld)_[0-9a-f]{8}\.bin\.\d{3}_\d{3}_\d{3}|3D\d{4}(?:-\d{3}-\d{4}[A-Z])?)\b') |
+                ForEach-Object {$_.Value} | Select-Object -Unique -First 12)
+            Add-Content -LiteralPath $log -Encoding Ascii -Value "VERSION $path rc=$($r.Status) labels=$($labels -join ',')"
+            if ($labels.Count) { break }
+        }
+    }
+    $files=@('AudioProcess','dev-ioamp-router')
+    foreach ($name in ($files + 'dev_signalpath_configurator')) {
+        # pidin %c and %d are size summaries only. No process memory is read.
+        $r=Read-F32Reply ("pidin -n hu-jacinto -p "+$name+" -F '%160n %c %d' 2>&1") 15
+        $rows=@($r.Body -split '\n' | ForEach-Object { $_.Trim() -replace '\s+',' ' } |
+            Where-Object { $_ -cmatch ('^/?(?:(?:opt/)?(?:mm|sys)/bin/)?'+[regex]::Escape($name)+' [0-9.,KkMmGgBb +?*-]{1,60}$') } |
+            Select-Object -Unique -First 2)
+        Add-Content -LiteralPath $log -Encoding Ascii -Value "SIZE $name rc=$($r.Status) code,data=$($rows -join ',')"
+    }
+    # The F32 watchdog shows the running paths but the two files are absent there.
+    # Check only these two exact names in normal software directories on mounted filesystems.
+    $dirs=@("$node/fs/*/opt/mm/bin","$node/fs/*/opt/mm/bin/zipped","$node/fs/*/opt/sys/bin",
+            "$node/boot/opt/mm/bin","$node/proc/boot/opt/mm/bin","$node/opt/mm/bin")
+    $list=Read-F32Reply ('ls -1 '+$node+'/opt/mm/bin 2>/dev/null') 12
+    $seen=@($list.Body -split '\n' | Where-Object {
+        $_ -cmatch '^(AudioProcess|dev-ioamp-router|dev_signalpath_configurator)(\.(?:bin|zip|gz|z))?$'
+    })
+    Add-Content -LiteralPath $log -Encoding Ascii -Value "AUDIO_DIR rc=$($list.Status) matches=$($seen -join ',')"
+    foreach ($name in $files) {
+        $patterns=@($dirs | ForEach-Object { $_+'/'+$name })
+        $query='for p in '+($patterns -join ' ')+'; do if test -e "$p"; then echo "$p"; fi; done'
+        $r=Read-F32Reply $query 20
+        $pattern='^/net/hu-jacinto/(?:fs/[a-zA-Z0-9_-][a-zA-Z0-9_.-]*/|boot/|proc/boot/)?opt/(?:mm|sys)/bin/(?:zipped/)?'+[regex]::Escape($name)+'\z'
+        $paths=@($r.Body -split '\n' | Where-Object { $_ -cmatch $pattern } | Select-Object -Unique -First 6)
+        Add-Content -LiteralPath $log -Encoding Ascii -Value "CANDIDATES $name rc=$($r.Status) paths=$($paths -join ',')"
+        if ($paths.Count) {
+            $file=if ($name -eq 'AudioProcess') { $name } else { 'dev-ioamp-router-arm' }
+            if (Save-F32Program @{Name=$file; Machine=40; Paths=$paths} $dir) { $result++ }
+        }
+    }
+    Add-Content -LiteralPath $log -Encoding Ascii -Value "ARM_FILES=$result/2"
+    return $result
+}
 function Get-F32Programs([string]$dir) {
     $result=0
     $null=Read-F32Reply 'PATH=/boot/bin:/bin:/usr/bin:/opt/sys/bin:$PATH; export PATH' 100
+    if ($ArmVersion) { return (Get-F32ArmVersion $dir) }
     if ($ArmOnly) { return (Get-F32ArmOnly $dir) }
     if (!$Resume) {
         $item=@{Name='dev-ioamp-router-intel'; Machine=3; Paths=@('/opt/sys/bin/dev-ioamp-router','/opt/mm/bin/dev-ioamp-router')}
@@ -215,11 +265,11 @@ function Start-F32Copy {
     $ssh.StartInfo.RedirectStandardInput=$true
     $ssh.StartInfo.RedirectStandardOutput=$true
     $base=Join-Path $env:USERPROFILE 'NBT-Logi'
-    $tag=if ($ArmOnly) { 'F32-ARM-v4' } else { 'F32-audio' }
+    $tag=if ($ArmVersion) { 'F32-ARM-version-v5' } elseif ($ArmOnly) { 'F32-ARM-v4' } else { 'F32-audio' }
     $dir=Join-Path $base ("$tag-$(Get-Date -Format yyyyMMdd-HHmmss-fff)")
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $report=Join-Path $dir 'report.txt'
-    Set-Content -LiteralPath $report -Encoding Ascii -Value "F32 audio v4 armOnly=$($ArmOnly.IsPresent) $(Get-Date -Format o)"
+    Set-Content -LiteralPath $report -Encoding Ascii -Value "F32 audio $tag $(Get-Date -Format o)"
     $started=$false
     $n=0
     try {
@@ -239,8 +289,9 @@ function Start-F32Copy {
     }
     $zip=$dir+'.zip'
     Compress-Archive -LiteralPath $dir -DestinationPath $zip
-    $total=if ($ArmOnly) {2} elseif ($Resume) {3} else {4}
+    $total=if ($ArmVersion -or $ArmOnly) {2} elseif ($Resume) {3} else {4}
     if ($n -eq $total) { Write-Host "Pobrano wszystkie pliki ($n)." -ForegroundColor Green }
+    elseif ($ArmVersion) { Write-Host "Kopie ARM: $n/2. Zachowaj raport o wersjach, nawet jesli nie znaleziono plikow." -ForegroundColor Yellow }
     else { Write-Warning 'Zapis czesciowy. W ZIP jest raport i wszystkie poprawnie pobrane pliki.' }
     Write-Host "Przekaz prywatnie ZIP: $zip" -ForegroundColor Cyan
     return ($n -eq $total)
