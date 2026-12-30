@@ -1060,6 +1060,19 @@ static int g_running, g_prompt_on;
 static volatile int g_audio_stop;
 #ifdef CP103_LAYOUT_TRIAL
 #include "fc_layout_qnx.h"
+#elif defined(CP103_AUTO_EQ)
+#include "fc_apac_live.h"
+static struct fc_apac_live *fc_output;
+static unsigned fc_format;
+static void fc_lost_output(void) { if (fc_output) fc_output->last=0; }
+static void fc_apac_close(void)
+{
+    if (!fc_output) return;
+    fc_lost_output();
+    shm_unlink(FC_APAC_NAME);
+    munmap(fc_output,sizeof *fc_output);
+    fc_output=NULL;
+}
 #endif
 
 /* The 6ch probe had to use the factory output mode to be heard on USB/HDD multichannel sources:
@@ -1133,7 +1146,7 @@ static int out_open(struct out* o)
 static void out_close(struct out* o)
 {
     if (o->h) {
-#ifdef CP103_LAYOUT_TRIAL
+#if defined(CP103_LAYOUT_TRIAL) || defined(CP103_AUTO_EQ)
         if (o == &g_main) fc_lost_output();
 #endif
         g_a2i.close(&o->h);
@@ -1561,6 +1574,11 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
             if (r) fc_lost_output();
             else if (o->primed >= 2) fc_delivered(flags,(uint32_t)asked);
         }
+#elif defined(CP103_AUTO_EQ)
+        if (o == &g_main && fc_output) {
+            if (r) fc_lost_output();
+            else if (o->primed >= 2) fc_apac_delivered(fc_output,fc_format,(uint32_t)asked);
+        }
 #endif
     }
     if (r) {
@@ -1676,7 +1694,7 @@ static void mix_buffered(short *o,unsigned frames,int speech)
 {
     unsigned i,j;
     pthread_mutex_lock(&g_m);
-#ifdef CP103_LAYOUT_TRIAL
+#if defined(CP103_LAYOUT_TRIAL) || defined(CP103_AUTO_EQ)
     if (g_calls || speech || g_q[Q_PROMPT].count || g_q[Q_VOICE].count)
         fc_format=1; /* interrupted, not a clean media block */
 #endif
@@ -1713,7 +1731,7 @@ static void fill_multi(short* o, unsigned frames)
 #if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
     int speech=0;
     unsigned *format=NULL;
-#ifdef CP103_LAYOUT_TRIAL
+#if defined(CP103_LAYOUT_TRIAL) || defined(CP103_AUTO_EQ)
     fc_format=0;
     if (fc_output) format=&fc_format;
 #endif
@@ -1953,9 +1971,17 @@ int audio_start(void)
         fc_output=fc_map(1);
         say("[FC141] 00FC manual trial %s",fc_output ? "available" : "unavailable");
     }
+#elif defined(CP103_AUTO_EQ)
+    if (g_opt.aux_source==0xfc && !strcmp(g_main.endpoint,"input_multich_0")) {
+        fc_output=fc_apac_map(1);
+        say("[FC142] 00FC APAC monitor %s",fc_output ? "ready" : "unavailable");
+    }
 #endif
     if (pthread_create(&g_main_thread, 0, main_thread, 0)) {
         out_close(&g_main);
+#ifdef CP103_AUTO_EQ
+        fc_apac_close();
+#endif
         return -1;
     }
     if (g_opt.prompt_out && g_opt.prompt_out[0]) {
@@ -1985,6 +2011,8 @@ void audio_stop(void)
         munmap(fc_output,sizeof *fc_output);
         fc_output=NULL;
     }
+#elif defined(CP103_AUTO_EQ)
+    fc_apac_close();
 #endif
     g_running = 0;
 }

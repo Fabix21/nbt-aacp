@@ -781,6 +781,9 @@ int main(int argc, char** argv)
 #ifdef CP103_LAYOUT_TRIAL
     say("[CP103] build=FC1 source=%04X enabled=%d revision=0141 layout=manual",
         g_opt.aux_source, g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
+#elif defined(CP103_AUTO_EQ)
+    say("[CP103] build=FC1 source=%04X enabled=%d revision=0142 layout=auto-c2a",
+        g_opt.aux_source, g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
 #else
     say("[CP103] build=FC1 source=%04X enabled=%d revision=0131",g_opt.aux_source,
         g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));

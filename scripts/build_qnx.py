@@ -586,6 +586,10 @@ def compile_all(b, work, out, hmi_libs):
                 for source, obj in zip(("ref/dsi_client.cpp", "ref/most/client.cpp"), ref)])
     gv_builtin(knob / "gv_builtin.h")
     layout_flags = ["-DCP103_LAYOUT_TRIAL"] if os.environ.get("NBT_FC_LAYOUT_TRIAL") == "1" else []
+    if os.environ.get("NBT_FC_AUTO_EQ") == "1":
+        if layout_flags:
+            raise SystemExit("Choose either automatic EQ or the manual register trial")
+        layout_flags = ["-DCP103_AUTO_EQ"]
     b.must_all([(b.cxx("-Iref", *layout_flags, "nbt_knob.cpp", *ref, "ref/car/ccs_input.cpp", "-o", o("nbt_knob")), knob),
                 (b.cxx("-Iref", "nbt_hwvideo.cpp", *ref, "-o", o("nbt_hwvideo")), knob),
                 (b.cxx("-Iref", "-DGV_BUILTIN", "nbt_cluster.cpp", *ref, "-o", o("nbt_cluster"), "-lm"), knob),

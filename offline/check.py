@@ -26,7 +26,8 @@ def check():
                 'CP103 BMW A/B 12/12', 'CP103 TCP AAC -> APAC -> AAC',
                 'CP103 range flush, full flush, EOF OK', 'CP103 render while producer lock held OK',
                 'CP103 FC141 direct and A2I guards, cleanup and expiry OK',
-                'CP103 FC141 mapped APAC output, A2I flags and close OK',
+                ('CP103 FC142 APAC monitor and close OK' if os.environ.get('NBT_FC_AUTO_EQ')=='1'
+                 else 'CP103 FC141 mapped APAC output, A2I flags and close OK'),
                 'CP103 diagnostic late/empty/rendered counters OK', 'CP103 empty extension after flush, then APAC PCM OK',
                 'CP103 staging maximum 941 frames OK', 'CP103 concurrent producer render flush OK', 'CP103 PASS', 'NBT_APAC_TEST_DONE')
     if 'CP103 FAIL' in report or any(marker not in report for marker in required):

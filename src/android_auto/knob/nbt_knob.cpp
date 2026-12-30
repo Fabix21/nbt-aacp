@@ -101,6 +101,9 @@
 // Environment: NBT_MOST_ROLE / NBT_MOST_MAJOR / NBT_MOST_MINOR, NBT_DSI_LIB, NBT_KNOB_INST, NBT_KNOB_CCS_INST,
 //              NBT_KNOB_INVERT=1, NBT_KEY_<MENU|BACK|OPTIONS|COM|MEDIA|NAV|MAP>=keycode (0 = keep for iDrive)
 #include "most/client.hpp"
+#ifdef CP103_AUTO_EQ
+#include "fc_auto_eq.hpp"
+#endif
 #include "kombi_list.hpp"
 #include "cluster_scene.hpp"
 #include "song_list.hpp"
@@ -1729,6 +1732,9 @@ unsigned g_mapAddr = 0;
 int g_mapView = -1;       // its last status; -1: none, older software gives none before the map was first opened. Counts like 0
 bool g_mapAsk = true, g_mapLate = false;   // late: our 2 came after iDrive's 1, so a map on screen is frozen
 void onScrInfo(uint32_t id, const uint8_t* p, uint32_t len, void*) {
+#ifdef CP103_AUTO_EQ
+    if (g_auxSource==0xfc && id==nbt::most::kAttrRegistry) fc142::info(p,len);
+#endif
     if (id != 0xC0000001u || len < 4) return;
     const uint32_t n = nbt::most::rdLe32(p);
     const unsigned me = g_selfDev;
@@ -4667,6 +4673,10 @@ motion::Feed g_motion;
 unsigned g_motionNew = 0;   // kinds heard for the first time, for the main loop's log
 
 void onMotionTap(const nbt::most::View& m, nbt::most::MsgClass c, void*) {
+#ifdef CP103_AUTO_EQ
+    if (g_auxSource==0xfc) fc142::tap(m,c);
+    if (!g_motionOn) return;
+#endif
     if (m.fblock != 0x05 || m.inst != 0x00 || m.op != nbt::most::kOpStatus ||
         (c != nbt::most::kNormal && c != nbt::most::kNoInfo)) return;
     pthread_mutex_lock(&g_motionMx);
@@ -4867,7 +4877,12 @@ int main(int argc, char** argv) {
     }
     if (trace && !most.setTap(&onTap, NULL)) return 3;
     if (const char* v = getenv("NBT_CAR_GPS")) g_motionOn = !trace && !strcmp(v, "1");
-    if (g_motionOn && !most.setTap(&onMotionTap, NULL)) {
+    bool needTap=g_motionOn;
+#ifdef CP103_AUTO_EQ
+    const bool autoEq=!trace && sends.empty() && g_auxSource==0xfc;
+    needTap=needTap || autoEq;
+#endif
+    if (needTap && !most.setTap(&onMotionTap, NULL)) {
         g_motionOn = false;
         printf("[Motion] no message tap: no wheel counters or yaw rate for CarPlay\n");
     }
@@ -4972,6 +4987,19 @@ int main(int argc, char** argv) {
         if (!trace) callSourceIfNeeded(most);
         callIfNeeded();
         motionIfNeeded();
+#ifdef CP103_AUTO_EQ
+        if (autoEq) {
+            static long long nextEq=0;
+            const long long tick=nowMs();
+            if (tick>=nextEq) {
+                nextEq=tick+100;
+                bool media=sessionRunning() && carPlaySession() && flagHas(kOutOpen) &&
+                    !flagHas(kSiriMicWant) && !flagHas(kPhoneCall) && !flagHas(kPromptReq) &&
+                    !flagHas("/fs/ram3/nbt-aa-call") && !flagHas("/fs/ram3/nbt-cp-tel-want");
+                fc142::poll(most,(uint32_t)tick,media);
+            }
+        }
+#endif
         clock_gettime(CLOCK_MONOTONIC, &t);
         long el = (long)(t.tv_sec - t0.tv_sec);
         if (seconds && el >= seconds) break;
@@ -4984,6 +5012,9 @@ int main(int argc, char** argv) {
         }
     }
     if (!trace) unlink(kOutWant);
+#ifdef CP103_AUTO_EQ
+    if (autoEq) fc142::poll(most,(uint32_t)nowMs(),false);
+#endif
 #ifdef CP103_LAYOUT_TRIAL
     if (g_fcTrialMonitor) unlink(kFcPlaying);
 #endif

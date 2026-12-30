@@ -1,0 +1,36 @@
+NBT 0142 • CP103 • 00FC • eksperymentalne zgłoszenie 5.1
+
+Paczka lokalna na bazie upstream 210. Tylko do testu na postoju.
+Nie zmienia kodowania, Logic7 ani rejestru AUDIO_CHANNEL_0.
+Skuteczność komunikatu C2A w samochodzie wymaga weryfikacji.
+
+1. Rozpakuj całość. Zainstaluj przez ENET do nieaktywnego slotu.
+   Sprawdź najpierw, czy w aktywnym slocie jest wersja, którą chcesz zachować.
+   Instalator zastąpi zawartość drugiego slotu. Poczekaj na zakończenie
+   sprawdzania stabilności i sprawdź numer 0142 w About.
+2. Ustaw Playback method na Music Collection (00FC). Jeżeli zmieniasz źródło,
+   połącz CarPlay ponownie, żeby obie części programu wczytały ustawienie.
+3. Zacznij z radia, bez uruchamiania pliku 5.1 w BMW. Nie usuwaj utworów.
+   Pozostaw Logic7 i głośność bez zmian. Najlepiej zacząć z niską głośnością.
+4. W CarPlay puść ten sam test lewego tyłu Ls, który wcześniej działał po
+   pliku 5.1 w BMW. Sprawdź także prawy tył i środek. Odtwórz stereo,
+   a następnie ponownie test 5.1. Daj kilka sekund na zmianę formatu.
+5. Jeśli wcześniej w BMW była wybrana ścieżka 5.1, wynik może być mylący.
+   Dla kontroli wybierz w BMW zwykły utwór stereo i powtórz próbę CarPlay.
+   Nie trzeba przełączać na plik 5.1 w BMW ani uruchamiać narzędzia ENET.
+6. Zapisz od razu logi knob.log i carplay-*.log. Zanotuj, skąd słyszysz sygnał
+   w kolejnych próbach. W razie problemów z dźwiękiem wróć do poprzedniego
+   slotu w About. Nie przełączaj slotu podczas sprawdzania stabilności.
+
+Co widać w logach
+
+[FC142] sourceFC=1 apac=1 oznacza, że aktywne jest 00FC i CarPlay oddaje
+wielokanałowe bloki APAC. Przy AAC stereo program nie uruchamia 5.1.
+amp22/02 oraz hdd24/40 to adresy uzyskane z rejestru MOST. 0000 oznacza
+brak jednoznacznego urządzenia. Program wtedy nie nadaje zgłoszenia.
+C2A get pyta BMW o format. Program wykonuje najwyżej dwie próby na wejście
+w tryb APAC. Przy braku odpowiedzi lub nieznanym formacie pomija zmianę.
+C2A report ... channels=0D queued=1 potwierdza przekazanie do wysyłki.
+Odbiór przez wzmacniacz oraz separację kanałów trzeba sprawdzić odsłuchem.
+C2A restore oznacza próbę przywrócenia poprzedniego opisu po ustaniu APAC
+na tej samej trasie. Po zmianie źródła sterowanie pozostaje po stronie BMW.
