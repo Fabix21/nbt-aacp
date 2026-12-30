@@ -13,7 +13,7 @@ int replay_voice(int stage)
     }
     if(stage==1 || stage==2){
         /* Test the actual flag passed from modesChanged. */
-        airplay_buffered_output(b,0,&speech);
+        airplay_buffered_output(b,0,&speech,NULL);
         if(speech!=(stage==1))return 0;
     }
     if(stage==3 || stage==4){

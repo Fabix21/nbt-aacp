@@ -24,7 +24,7 @@ for p in (work/'src/carplay').glob('*.c'):
     if p.name not in ('nbt_carplay.c','cp_airplay.c','cp_audio.c') and (cp/p.name).read_bytes()!=p.read_bytes():
         raise ValueError('stale object for '+p.name)
 mix=out/'audio103.o'
-run(compiler,*build_qnx.CC,'-O2','-Wc,-std=gnu99','-DCP103_OFFLINE','-Wc,-ffunction-sections',
+run(compiler,*build_qnx.CC,'-O2','-Wc,-std=gnu99','-DCP103_OFFLINE','-DCP103_LAYOUT_TRIAL','-Wc,-ffunction-sections',
     *['-I'+i.as_posix() for i in inc],'-c',cp/'cp_audio.c','-o',mix,cwd=out)
 extra.append(mix)
 def airplay(fixture):

@@ -1837,10 +1837,11 @@ static void media_detach(struct session *s)
     if(media_owner==s) media_owner=NULL;
     pthread_mutex_unlock(&g_clock);
 }
-int airplay_buffered_output(int16_t *pcm,size_t n,int *speech)
+int airplay_buffered_output(int16_t *pcm,size_t n,int *speech,unsigned *format)
 {
     struct session *s;
     int rc=-1;
+    if(format) *format=0;
     pthread_mutex_lock(&g_clock);
     s=media_owner;
     if(s){
@@ -1852,7 +1853,7 @@ int airplay_buffered_output(int16_t *pcm,size_t n,int *speech)
         int64_t now=buffered_now(&s->media_clock,media_mono(s));
         *speech=s->speech_active;
         if(now>=0){
-            rc=cp103_output(s->buffered,now,pcm,n);
+            rc=cp103_output(s->buffered,now,pcm,n,format);
             if(rc>0 && !s->buffered_rendering){
                 s->buffered_rendering=1;
                 say("[CP103] first PCM delivered to mixer frames=%d",rc);

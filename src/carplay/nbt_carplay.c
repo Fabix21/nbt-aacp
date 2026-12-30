@@ -661,6 +661,14 @@ extern int cp103_replay(const char *);
 #endif
 int main(int argc, char** argv)
 {
+#ifdef CP103_LAYOUT_TRIAL
+    // ENET client only. Do not initialize a second CarPlay session or open A2I.
+    if (argc == 2 && (!strcmp(argv[1], "--fc-layout-test") || !strcmp(argv[1], "--fc-layout-refresh"))) {
+        extern int fc_layout_trial(int refresh);
+        setvbuf(stdout, 0, _IOLBF, 0);
+        return fc_layout_trial(!strcmp(argv[1], "--fc-layout-refresh"));
+    }
+#endif
 #ifdef CP103_OFFLINE
     /* Only the internal lwIP loopback is linked for replay. */
       extern int airplay_replay_init(void);
@@ -768,8 +776,13 @@ int main(int argc, char** argv)
     signal(SIGINT, stopped);
     signal(SIGPIPE, SIG_IGN);
 #ifdef CP103_FC_DIAG
+#ifdef CP103_LAYOUT_TRIAL
+    say("[CP103] build=FC1 source=%04X enabled=%d revision=0141 layout=manual",
+        g_opt.aux_source, g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
+#else
     say("[CP103] build=FC1 source=%04X enabled=%d revision=0131",g_opt.aux_source,
         g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
+#endif
 #endif
     say("nbt_carplay: %dx%d (view %dx%d, %dx%d mm) at %d fps, state in %s%s%s%s", g_opt.width, g_opt.height,
         g_opt.width, g_opt.view_height, g_opt.width_mm, g_opt.height_mm, g_opt.fps, g_opt.state_dir,

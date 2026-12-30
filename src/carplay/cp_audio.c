@@ -1058,6 +1058,9 @@ static struct out g_main = {"main", "", 0, 0, 0, 0, 0, 0, 0, 0}, g_prompt = {"pr
 static pthread_t g_main_thread, g_prompt_thread;
 static int g_running, g_prompt_on;
 static volatile int g_audio_stop;
+#ifdef CP103_LAYOUT_TRIAL
+#include "fc_layout_qnx.h"
+#endif
 
 /* The 6ch probe had to use the factory output mode to be heard on USB/HDD multichannel sources:
  * cookie 0x0ABABABA, flags 0xb0c00800, A2I_Client_Start after the second accepted write. F3 uses
@@ -1127,6 +1130,9 @@ static int out_open(struct out* o)
 static void out_close(struct out* o)
 {
     if (o->h) {
+#ifdef CP103_LAYOUT_TRIAL
+        if (o == &g_main) fc_lost_output();
+#endif
         g_a2i.close(&o->h);
         o->h = 0;
         say("audio: %s output closed", o->name);
@@ -1520,6 +1526,12 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
             flags = 0xb0c00800u;
         else if (o->multich && !o->primed)
             flags = MULTI_STEREO;
+#ifdef CP103_LAYOUT_TRIAL
+        if (o == &g_main && fc_output && o->primed >= 2) {
+            fc_prepare((const int16_t*)b, (unsigned)(size / o->frame_bytes));
+            if (fc_stereo(fc_output,(uint32_t)asked,fc_format)) flags = MULTI_STEREO;
+        }
+#endif
         r = g_a2i.write(o->h, b, size, flags);
         if (r == 0 && factory_out(o) && o->primed == 1) {
             r = g_a2i.start(o->h);
@@ -1527,6 +1539,12 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
             if (r)
                 return -1;
         }
+#ifdef CP103_LAYOUT_TRIAL
+        if (o == &g_main && fc_output) {
+            if (r) fc_lost_output();
+            else if (o->primed >= 2) fc_delivered(flags,(uint32_t)asked);
+        }
+#endif
     }
     if (r) {
         say("audio: %s output: write failed (%d)", o->name, r);
@@ -1641,6 +1659,10 @@ static void mix_buffered(short *o,unsigned frames,int speech)
 {
     unsigned i,j;
     pthread_mutex_lock(&g_m);
+#ifdef CP103_LAYOUT_TRIAL
+    if (g_calls || speech || g_q[Q_PROMPT].count || g_q[Q_VOICE].count)
+        fc_format=1; /* interrupted, not a clean media block */
+#endif
     for(i=0;i<frames;i++,o+=8){
         int l=0,r=0,v;
         int prompt=!g_elsewhere && q_take_prompts(&l,&r);
@@ -1671,7 +1693,12 @@ static void fill_multi(short* o, unsigned frames)
 {
 #if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
     int speech=0;
-    if(RATE==MULTI_RATE && frames<=4096 && airplay_buffered_output(o,frames,&speech)>=0){
+    unsigned *format=NULL;
+#ifdef CP103_LAYOUT_TRIAL
+    fc_format=0;
+    if (fc_output) format=&fc_format;
+#endif
+    if(RATE==MULTI_RATE && frames<=4096 && airplay_buffered_output(o,frames,&speech,format)>=0){
         unsigned i;
         mix_buffered(o,frames,speech);
         /* F3 carries the stereo monitor only. Never mirror onto real APAC slots. */
@@ -1902,6 +1929,12 @@ int audio_start(void)
         flag_set(OUT_OPEN_FLAG, g_main.endpoint);
     }
     g_audio_stop = 0;
+#ifdef CP103_LAYOUT_TRIAL
+    if (g_opt.aux_source==0xfc && !strcmp(g_main.endpoint,"input_multich_0")) {
+        fc_output=fc_map(1);
+        say("[FC141] 00FC manual trial %s",fc_output ? "available" : "unavailable");
+    }
+#endif
     if (pthread_create(&g_main_thread, 0, main_thread, 0)) {
         out_close(&g_main);
         return -1;
@@ -1926,6 +1959,14 @@ void audio_stop(void)
         pthread_join(g_prompt_thread, 0);
     out_close(&g_main);
     flag_clear(OUT_OPEN_FLAG);
+#ifdef CP103_LAYOUT_TRIAL
+    if (fc_output) {
+        fc_output->pid=0;
+        shm_unlink(FC_SHM);
+        munmap(fc_output,sizeof *fc_output);
+        fc_output=NULL;
+    }
+#endif
     g_running = 0;
 }
 #ifdef CP103_OFFLINE

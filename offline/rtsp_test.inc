@@ -298,7 +298,9 @@ int airplay_replay_test(void)
                     VERIFY(replay_a2i_aac());
                     continue;
                 }
-                got=airplay_buffered_output(block,940,&speech);
+                unsigned fmt=0;
+                got=airplay_buffered_output(block,940,&speech,&fmt);
+                VERIFY(got<=0 || fmt==23);
                 /* FAAD's priming packet can leave realtime audio selected. */
                 VERIFY(got>=0 || (i+k==0 && got==-1));
                 if(got>930)active++;

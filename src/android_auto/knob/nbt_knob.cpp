@@ -2699,6 +2699,11 @@ bool isMainSource(unsigned id) {
     return false;
 }
 int g_prevMain = -1;            // the last real main source (for "AUX chosen", which must look past an empty table)
+#ifdef CP103_LAYOUT_TRIAL
+// The regular source file deliberately ignores mute and interrupt transitions.
+static const char kFcPlaying[] = "/fs/ram3/nbt-aa-fc-playing";
+static bool g_fcTrialMonitor;
+#endif
 
 void onSource(const nbt::most::View& m, void*) {
     if (m.fkt != 0xC03 || m.len < 2) return;
@@ -2722,6 +2727,21 @@ void onSource(const nbt::most::View& m, void*) {
         if (!isMainSource(id) && id != 0xb8 && id != g_auxSource && !ours) interrupting = true;
     }
     g_telForeign = foreign;
+#ifdef CP103_LAYOUT_TRIAL
+    if (g_fcTrialMonitor) {
+        static bool marked = false;
+        const bool allow = m.len == 5 && s == 0xfc && aux == 0;
+        if (allow && !marked) {
+            if (FILE* f = fopen(kFcPlaying, "w")) {
+                fprintf(f, "%d\n", (int)getpid());
+                marked = fclose(f) == 0;
+            }
+        } else if (!allow && marked) {
+            unlink(kFcPlaying);
+            marked = false;
+        }
+    }
+#endif
     g_telRing.inTable = ring093;
     g_telCall.inTable = call090;
     static uint8_t lastTable[24];
@@ -4710,6 +4730,12 @@ int main(int argc, char** argv) {
             printf("[Tel] no DSI client for the audio manager: the calls play in CarPlay's sound\n");
     }
     unlink(kSourceFile);
+#ifdef CP103_LAYOUT_TRIAL
+    if (!trace) {
+        unlink(kFcPlaying);
+        g_fcTrialMonitor = g_auxSource == 0xfc;
+    }
+#endif
     unlink(kOutWant);
     if (!trace) if (FILE* f = fopen(kAuxSourceFile, "w")) { fprintf(f, "%04x\n", g_auxSource); fclose(f); }
     if (!trace) unlink("/fs/ram3/nbt-aa-call");
@@ -4831,6 +4857,9 @@ int main(int argc, char** argv) {
         }
     }
     unlink(kOutWant);
+#ifdef CP103_LAYOUT_TRIAL
+    if (g_fcTrialMonitor) unlink(kFcPlaying);
+#endif
     if (g_promptBuilt) { connectionCmd(most, 0x054, g_promptConn); unlink(kPromptReady); usleep(200000); }
     if (subscribed) { sourceNotification(most, false); usleep(200000); }
     if (trace && g_notify_n) { notifyAll(most, false); usleep(200000); }

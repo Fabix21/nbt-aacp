@@ -32,6 +32,7 @@ struct cp103 {
     struct cp103_stats stats;
     int64_t cursor, pts[CAP], last_end;
     unsigned serial[CAP], stamp[CAP];
+    uint8_t queued_format[CAP]; /* decoder may already be on the next track */
     int have_time;
     int64_t anchor_us, anchor_tick;
     unsigned long long timeline;
@@ -198,6 +199,7 @@ static void convert(struct cp103 *s,const float *pcm,size_t n)
         s->pts[k]=s->staged[j].pts;
         s->serial[k]=s->staged[j].serial;
         s->stamp[k]=s->staged[j].stamp;
+        s->queued_format[k]=(uint8_t)s->format;
         memcpy(s->queue[k],s->staged[j].pcm,sizeof s->queue[k]);
     }
     pthread_mutex_unlock(&s->render_lock);
@@ -532,6 +534,7 @@ static int flush_range(struct cp103 *s,const struct bp *d)
         if(a!=b){
             memcpy(s->queue[b],s->queue[a],sizeof s->queue[a]);
             s->pts[b]=s->pts[a];s->serial[b]=s->serial[a];s->stamp[b]=s->stamp[a];
+            s->queued_format[b]=s->queued_format[a];
         }
         kept++;
     }
@@ -673,7 +676,7 @@ int cp103_control(struct cp103 *s,const char *method,const struct bp *d,struct b
 }
 
 /* Called with the network presentation time of the first frame in the block. */
-static int render_locked(struct cp103 *s,int64_t us,int16_t *out,size_t n)
+static int render_locked(struct cp103 *s,int64_t us,int16_t *out,size_t n,unsigned *format)
 {
     size_t i;
     int produced=0;
@@ -689,6 +692,10 @@ static int render_locked(struct cp103 *s,int64_t us,int16_t *out,size_t n)
         }
         if(!s->count || s->pts[s->rd]>=t+80){s->empty++;continue;}
         memcpy(out+8*i,s->queue[s->rd],sizeof s->queue[0]);
+        if(format){
+            if(!produced) *format=s->queued_format[s->rd];
+            else if(*format!=s->queued_format[s->rd]) *format=0;
+        }
         s->rd=(s->rd+1)%CAP;s->count--;produced++;s->rendered++;
     }
     return produced;
@@ -698,16 +705,17 @@ int cp103_render(struct cp103 *s,int64_t us,int16_t *out,size_t n)
 {
     int rc;
     pthread_mutex_lock(&s->render_lock);
-    rc=render_locked(s,us,out,n);
+    rc=render_locked(s,us,out,n,NULL);
     pthread_mutex_unlock(&s->render_lock);
     return rc;
 }
 
-int cp103_render_output(struct cp103 *s,int64_t now,int16_t *pcm,size_t n)
+int cp103_render_output(struct cp103 *s,int64_t now,int16_t *pcm,size_t n,unsigned *format)
 {
     int rc;
     struct timespec begin,end;
     int ok=clock_gettime(CLOCK_MONOTONIC,&begin)==0;
+    if(format) *format=0;
     pthread_mutex_lock(&s->render_lock);
     if(ok && clock_gettime(CLOCK_MONOTONIC,&end)==0){
         int64_t ns=(int64_t)(end.tv_sec-begin.tv_sec)*1000000000LL+end.tv_nsec-begin.tv_nsec;
@@ -720,7 +728,7 @@ int cp103_render_output(struct cp103 *s,int64_t now,int16_t *pcm,size_t n)
         now=s->next_us; scaled+=s->sub_us;
         s->next_us+=scaled/44100; s->sub_us=scaled%44100;
     }
-    rc=render_locked(s,now,pcm,n);
+    rc=render_locked(s,now,pcm,n,format);
     pthread_mutex_unlock(&s->render_lock);
     return rc;
 }

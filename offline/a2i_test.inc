@@ -3,7 +3,7 @@ static struct {
     struct a2i_config config;
     short buf[2048];
     unsigned writes,starts,opens,notifications,closed;
-    int bad,fail_start,fail_write,short_buffer,reject11;
+    int bad,fail_start,fail_write,short_buffer,reject11,expect_stereo;
     uint32_t flags;
 } mock;
 static int mock_open(void **h,const struct a2i_config *c)
@@ -30,7 +30,7 @@ static int mock_buffer(void *h,void **p,size_t *n)
 }
 static int mock_write(void *h,const void *ptr,size_t n,uint32_t flags)
 {
-    const uint32_t want = mock.config.cookie==0x0abababa ? 0xb0c00800u :
+    const uint32_t want = mock.expect_stereo ? 0xb0100800u : mock.config.cookie==0x0abababa ? 0xb0c00800u :
                           (mock.writes==0 ? 0xb0100800u : 0);
     if(h!=&mock || ptr!=mock.buf || n!=4096 ||
        flags!=want) mock.bad=1;
@@ -79,8 +79,21 @@ extern short reference_lr[5644][2];
 int replay_a2i_block(unsigned k)
 {
     unsigned i,j;
-    if(!k) A2CHECK(mock_begin(0xfc,0));
-    A2CHECK(mock_pump()==1 && !mock.bad && mock.flags==0xb0c00800u);
+    static struct fc_live *controller;
+    if(!k) {
+        A2CHECK(mock_begin(0xfc,0));
+        fc_output=fc_map(1);
+        controller=fc_map(0);
+        A2CHECK(fc_output && controller && controller->pid==(unsigned)getpid());
+        A2CHECK(!atomic_set_value((volatile unsigned *)&controller->busy,1));
+        A2CHECK(atomic_set_value((volatile unsigned *)&fc_output->busy,1)==1);
+    }
+    mock.expect_stereo=k==3;
+    if(k==3) controller->stereo_until=fc_now()+200;
+    if(k==4) controller->stereo_until=0;
+    A2CHECK(mock_pump()==1 && !mock.bad);
+    if(k==2) A2CHECK(controller->format==65 && controller->blocks==1);
+    if(k==4) A2CHECK(controller->stereo_writes==1 && controller->return_writes==1);
     A2CHECK(mock.starts==(k>=1));
     for(i=0;i<256;i++){
         unsigned ix=k*256+i;
@@ -97,6 +110,12 @@ int replay_a2i_block(unsigned k)
     if(k==22){
         A2CHECK(mock.writes==23 && mock.notifications==13);
         out_close(&g_main);
+        A2CHECK(controller->generation==1 && controller->format==0);
+        munmap(controller,sizeof *controller);
+        munmap(fc_output,sizeof *fc_output);
+        fc_output=NULL;
+        shm_unlink(FC_SHM);
+        puts("CP103 FC141 mapped APAC output, A2I flags and close OK");
         A2CHECK(mock.closed==1);
         puts("CP103 A2I 23 x 4096 B, 5644 PCM frames exact, zero tail OK");
     }

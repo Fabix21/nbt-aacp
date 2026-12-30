@@ -54,6 +54,7 @@ static size_t drain(struct cp103 *s){
     }
     return n;
 }
+#include "fc_layout_test.inc"
 #ifdef CP103_EMBEDDED
 #include "session_test.inc"
 #endif
@@ -68,6 +69,7 @@ int cp103_replay(const char *file)
     unsigned epoch=1;
     double worst=0,peak=0;
     int rc;
+    CHECK(!test_fc_layout());
     CHECK(f && fread(blob,1,sizeof blob,f)==sizeof blob-1);
     fclose(f);
     CHECK(!memcmp(blob,"APACFRM1",8) && rd(blob+8)==6 && rd(blob+12)==6 && rd(blob+16)==1024 && rd(blob+20)==33);
@@ -152,10 +154,11 @@ int cp103_replay(const char *file)
         bp_set(d,"rate",bp_int(1));
         CHECK(!cp103_control(p,"SETRATE",d,a,1000000));
         cp103_test_pcm(p,pulse[0],1024);
-        CHECK(cp103_render(p,1010000,pcm[0],256)>0);
+        unsigned fmt=0;
+        CHECK(cp103_render_output(p,1010000,pcm[0],256,&fmt)>0 && fmt==65);
         stats=cp103_stats(p);
         CHECK(stats.late>0 && stats.rendered>0 && stats.empty==0);
-        CHECK(cp103_render(p,1100000,pcm[0],256)==0);
+        CHECK(cp103_render_output(p,1100000,pcm[0],256,&fmt)==0 && fmt==0);
         stats=cp103_stats(p);
         CHECK(stats.empty==256 && stats.late>0 && stats.rendered>0);
         cp103_close(p);bp_free(d);bp_free(a);

@@ -258,9 +258,9 @@ int cp103_command(struct cp103_session *s,const char *op,const struct bp *d,stru
     pthread_mutex_unlock(&s->lock);
     return rc;
 }
-int cp103_output(struct cp103_session *s,int64_t now,int16_t *pcm,size_t n)
+int cp103_output(struct cp103_session *s,int64_t now,int16_t *pcm,size_t n,unsigned *format)
 {
-    return cp103_render_output(s->player,now,pcm,n);
+    return cp103_render_output(s->player,now,pcm,n,format);
 }
 #ifdef CP103_TEST
 struct cp103_test_race {
@@ -315,7 +315,7 @@ int cp103_test_concurrent_flush(struct cp103_session *s)
     pthread_mutex_lock(&t.gate);
     while(!t.flush_started)pthread_cond_wait(&t.cv,&t.gate);
     pthread_mutex_unlock(&t.gate);
-    rc=cp103_output(s,1000000,pcm,256);
+    rc=cp103_output(s,1000000,pcm,256,NULL);
     for(i=0;i<256*8;i++)if(pcm[i])nonzero=1;
     pthread_mutex_lock(&t.gate);t.release=1;pthread_cond_broadcast(&t.cv);pthread_mutex_unlock(&t.gate);
     pthread_join(producer,NULL);pthread_join(flusher,NULL);
@@ -332,7 +332,7 @@ int cp103_test_contention(struct cp103_session *s)
     int rc;
     memset(pcm,1,sizeof pcm);
     pthread_mutex_lock(&s->lock);
-    rc=cp103_output(s,0,pcm,8);
+    rc=cp103_output(s,0,pcm,8,NULL);
     pthread_mutex_unlock(&s->lock);
     if(rc || __sync_fetch_and_add(&s->lock_misses,0)!=0 ||
        __sync_fetch_and_add(&s->lock_silent_frames,0)!=0) return -1;
