@@ -246,6 +246,28 @@ static void exact_checks(void)
         check(only && mix_copy(o, 64, 4096) == 64, "only music at 0 dB: copied; another level, a prompt, a cut or a call: mixed");
     }
 
+    /* 6c. "Music in navigation": at 100 % the prompt is added to the music (not copied past), at 0 % only the prompt is left */
+    {
+        static short o[2 * 64];
+        int pct, n, ok = 1;
+        for (pct = 0; pct <= 100; pct += 100) {
+            fresh(MULTI_RATE);
+            for (n = 0; n < 64; ++n) {
+                q_push(&g_q[Q_MEDIA], 2000 + n, -n);
+                q_push(&g_q[Q_PROMPT], 1000, 1000);
+            }
+            g_q[Q_MEDIA].waiting = g_q[Q_PROMPT].waiting = 0;
+            g_m_fade = 1.0;
+            g_duck_percent = pct;
+            g_duck = pct ? 1.0 : 1.0 / 2400;   /* 0 %: the ramp's last step */
+            mix_main(o, 64);
+            for (n = 0; n < 64; ++n)
+                ok = ok && o[2 * n] == 1000 + (pct ? 2000 + n : 0) && o[2 * n + 1] == 1000 - (pct ? n : 0);
+        }
+        g_duck_percent = 25;
+        check(ok, "music in navigation: 100 % music and prompt, 0 % only the prompt");
+    }
+
     /* 7. a prompt over the music: ducked, then back to bit for bit once the duck is back up (0.4 s) */
     fresh(MULTI_RATE);
     run_media(g_in3, N3, 44100, prompt_at_half_second, out);
@@ -620,6 +642,35 @@ static void prompt_rate_checks(void)
     g_prompt.h = g_main.h = 0;
 }
 
+#ifdef CP103_FC_DIAG
+int airplay_buffered_output(int16_t *pcm, size_t frames, int *speech)
+{
+    (void)pcm; (void)frames; (void)speech;
+    return -1;
+}
+
+static void buffered_prompt_check(void)
+{
+    short frame[8];
+    int pct, ch, ok = 1;
+    for (pct = 0; pct <= 100; pct += 25) {
+        fresh(MULTI_RATE);
+        g_duck_percent = pct;
+        buffered_gain = pct / 100.0;
+        q_push(&g_q[Q_PROMPT], 1000, -1000);
+        g_q[Q_PROMPT].waiting = 0;
+        for (ch = 0; ch < 8; ++ch)
+            frame[ch] = 10000;
+        mix_buffered(frame, 1, 0);
+        for (ch = 2; ch < 8; ++ch)
+            ok = ok && frame[ch] == pct * 100 + (ch == 2 ? 1000 : ch == 3 ? -1000 : 0);
+    }
+    check(ok, "CP103: navigation volume applies to all six channels, prompt stays on the front pair");
+    g_duck_percent = 25;
+    buffered_gain = 1.0;
+}
+#endif
+
 int main(void)
 {
     static const double tones[] = {1000, 5000, 10000, 15000, 18000};
@@ -730,6 +781,9 @@ int main(void)
     crossover_checks();
     converted_checks();
     prompt_rate_checks();
+#ifdef CP103_FC_DIAG
+    buffered_prompt_check();
+#endif
 
     printf("%d checks, %d failed\n", g_checks, g_failed);
     return g_failed ? 1 : 0;
