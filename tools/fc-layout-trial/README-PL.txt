@@ -18,8 +18,8 @@ Przygotowanie
    w Settings > About. Oznaczenie +DIRTY jest normalne dla lokalnego buildu.
 2. Jako źródło audio w ustawieniach wtyczki wybierz Music Collection (00FC).
    Po zmianie zastosuj wymagany restart. Nie wybieraj USB ani Automatic.
-   Na początek zostaw ostatnio wybraną ścieżkę BMW stereo i zatrzymaj
-   odtwarzanie w BMW. Nie uruchamiaj wcześniej pliku 5.1 z dysku ani USB.
+   Włącz w BMW ścieżkę stereo 2.0 i pozwól jej grać do przejścia na CarPlay.
+   Nie naciskaj wyciszenia. Nie uruchamiaj wcześniej pliku 5.1 z dysku ani USB.
 3. Połącz CarPlay jak przy udanym teście. Na iPhonie zapętl w SpeakerCheck
    test 5.1 z rozdzielonymi kanałami. Daj mu przejść pełny cykl przed próbą.
    Jeśli już teraz słyszysz niezależny środek i oba tyły, zanotuj to.
@@ -67,5 +67,5 @@ Jak czytać wyniki
 • A2I accepted potwierdza przyjęcie buforów przez klienta. PCM blocks
   to liczba bloków z sygnałem na wejściu do BMW w trakcie całej próby.
   Ani te liczniki, ani END result=0 nie potwierdzają dźwięku w głośnikach.
-• Zachowaj osobny raport z każdej próby. Dopisz, czy na początku był
-  wybrany plik stereo i czy odtwarzacz BMW był zatrzymany.
+• Zachowaj osobny raport z każdej próby. Podaj w konsoli, jaki plik
+  wybrano wcześniej w BMW. Odsłuch dotyczy kanałów SpeakerCheck.

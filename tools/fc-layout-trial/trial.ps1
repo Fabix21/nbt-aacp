@@ -28,7 +28,7 @@ try {
 
     Write-Host 'Potwierdz przed startem' -ForegroundColor Yellow
     Write-Host '  Auto stoi, glosnosc jest niska i wybrano zrodlo 00FC.'
-    Write-Host '  W Kolekcji muzyki BMW nic nie gra. W CarPlay gra w petli SpeakerCheck 5.1.'
+    Write-Host '  W BMW wybierz 2.0 i pozostaw odtwarzanie bez wyciszenia. W CarPlay zapetl SpeakerCheck 5.1.'
     Write-Host '  Unikaj rozmow, Siri i nawigacji. Nie odlaczaj ENET podczas proby.'
     Write-Host 'Sluchaj osobno srodka i obu tylnych kanalow. Pierwsze 5 s to punkt odniesienia.'
     if ((Read-Host 'Wpisz TAK, aby rozpoczac') -ne 'TAK') {
@@ -66,6 +66,9 @@ try {
         $exitCode = 0
     }
     if ($lines) {
+        $track = Read-Host 'Plik wybrany w BMW przed CarPlay (2 = stereo, 5 = 5.1, Enter = nie wiem)'
+        if ($track -notin '2','5') { $track = '?' }
+        $log.WriteLine("BMW track = $track")
         Write-Host 'Odsluch opcjonalny. 5 = osobny srodek i oba tyly, 2 = stereo, 0 = cisza, Enter = brak oceny.'
         foreach ($stage in @('Przed', 'W trakcie', 'Po')) {
             do { $heard = Read-Host $stage } until ($heard -in '5','2','0','?','')
