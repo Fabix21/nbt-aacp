@@ -355,6 +355,10 @@ unit = StandIn()
 unit.files = {m.RT_DIR + '/logs/capture-last.log': b"\0\0\0\0\0\0[NAV] msg 0x8006 dist=120m '120' road='Rue Fictive'\n",
               m.NATIVE_DIR + '/native.log': b'ok\n',
               m.NATIVE_DIR + '/capture-3.log': b'AA_WIFI_PHONE_JOINED mac=a4:75:b9:01:02:03\n'}
+route_logs = {m.NATIVE_DIR + '/switch.log': b'switch active',
+              '/fs/ram3/nbt-aa-source': b'fc', '/fs/ram3/nbt-aa-auxsource': b'fc',
+              '/fs/ram3/nbt-aa-out-open': b'1', '/fs/ram3/nbt-aa-out-want': b'1'}
+unit.files.update(route_logs)
 run = unit.execute
 unit.execute = lambda c, *a: (0, b'BMW 12345', b'') if c.startswith(('sloginfo', 'uname -a', 'tail', 'LD_LIB')) else run(c, *a)
 target, said = os.path.join(tempfile.mkdtemp(), 'l.zip'), []
@@ -364,6 +368,8 @@ with zipfile.ZipFile(target) as archive:
 check(not [n for n, d in files.items() if b'Fictive' in d or b'01:02:03' in d or b'12345' in d],
       'zip: removed from every file')
 check(files[m.NATIVE_DIR[1:] + '/native.log'] == b'ok\n', 'zip: a file without personal data is unchanged')
+check(all(files.get(path[1:]) == data for path, data in route_logs.items()) and 'slog-audio.txt' in files,
+      'zip: upstream switch log, CP103 routing snapshots and audio log are present together')
 privacy = files['privacy.txt'].decode()
 check(m.RT_DIR[1:] + '/logs/capture-last.log: street name x1' in privacy and 'native.log' not in privacy,
       'zip: privacy.txt names the changed files')
