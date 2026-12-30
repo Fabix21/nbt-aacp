@@ -169,12 +169,25 @@ const char* const kSchemeValues[]={"auto","day","night"};          // patch 57: 
 const char* const kSchemeShown[]={"Automatic","Always Light","Always Dark"};
 const char* const kSchemeAbout[]={"Suggests dark mode when the headlights are on","Suggests light mode at all times",
                                   "Suggests dark mode at all times"};
-const char* const kAudioSourceValues[]={"f3","f6","0123","0122","00FC","0027"};  // native_service (audio_source)
-const char* const kAudioSourceShown[]={"Automatic","Legacy","USB (0123)","USB2 (0122)","Music Collection (00FC)","DVD (0027)"};
+const char* const kAudioSourceValues[]={"f3","f6","0123","0122","00FC","0027"
+#ifdef CP103_AUTO_EQ
+    ,"f3-51"
+#endif
+};
+const char* const kAudioSourceShown[]={"Automatic","Legacy","USB (0123)","USB2 (0122)","Music Collection (00FC)","DVD (0027)"
+#ifdef CP103_AUTO_EQ
+    ,"F3 (5.1 test)"
+#endif
+};
 const char* const kAudioSourceAbout[]={"Override Online Entertainment (F3)","Override Rear-seat Entertainment (F6)",
                                         "Route phone sound through source 0123 (USB)","Route phone sound through source 0122 (USB2)",
                                         "Route phone sound through source 00FC (Music Collection multichannel)",
-                                        "Route phone sound through source 0027 (DVD multichannel)"};
+                                        "Route phone sound through source 0027 (DVD multichannel)"
+#ifdef CP103_AUTO_EQ
+    ,"Experimental CarPlay 5.1 through Online Entertainment (F3)"
+#endif
+};
+const int kAudioSourceCount=sizeof(kAudioSourceValues)/sizeof(kAudioSourceValues[0]);
 const char* const kLayoutValues[]={"full","split","mini"};         // native_service, nbt_carplay, nbt_decoder
 const char* const kLayoutShown[]={"Full screen","Split screen","MINI"};
 const char* const kLayoutAbout[]={"1280x480, session's image covers entire display",
@@ -198,7 +211,7 @@ const char* const kBmwAbout[]={"Go back to the previous screen in iDrive","Opens
 const Choice kChoices[]={{"open-on-connect","Bring session to front",3,1,4000,46,false,kOpenValues,kOpenShown,kOpenShown,kOpenAbout},
                          {"drive-side","Driver side",3,0,4020,48,false,kSideValues,kSideShown,kSideTitles,kSideAbout},
                          {"color-scheme","Suggested Appearance",3,0,4040,49,false,kSchemeValues,kSchemeShown,kSchemeShown,kSchemeAbout},
-                         {"audio-source","Playback method",6,0,4060,57,false,kAudioSourceValues,kAudioSourceShown,kAudioSourceShown,kAudioSourceAbout},
+                         {"audio-source","Playback method",kAudioSourceCount,0,4060,57,false,kAudioSourceValues,kAudioSourceShown,kAudioSourceShown,kAudioSourceAbout},
                          {"mini-screen","Layout",3,0,4100,69,false,kLayoutValues,kLayoutShown,kLayoutShown,kLayoutAbout},
                          {"maintain-bt-on","Keep phone connected",2,0,4120,72,false,kBtValues,kBtShown,kBtShown,kBtAbout},
                          {"panel-at-start","Overlay",4,3,4140,74,false,kOverlayValues,kOverlayShown,kOverlayTitles,kOverlayAbout},

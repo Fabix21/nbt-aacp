@@ -173,6 +173,22 @@ int airplay_replay_test(void)
     VERIFY(transact(s,"SETUP","/",offer103(),&reply)==200);
     VERIFY(!s->buffered && (!bp_get(reply,"enabledFeatures") || !bp_get(reply,"enabledFeatures")->n));
     VERIFY(transact(s,"GET","/info",NULL,&reply)==200 && !bp_get(reply,"mainBufferedInfo"));
+#ifdef CP103_AUTO_EQ
+    g_opt.f3_51=1;
+    VERIFY(transact(s,"SETUP","/",bp_dict(),&reply)==200);
+    s->have_shared=1;
+    VERIFY(transact(s,"SETUP","/",offer103(),&reply)==200);
+    list=bp_get(reply,"enabledFeatures");
+    VERIFY(list && list->n==1 && !strcmp(list->items[0]->s,"mainBuffered"));
+    VERIFY(transact(s,"GET","/info",NULL,&reply)==200);
+    list=bp_get(reply,"audioFormats");
+    VERIFY(list && list->n==count+1 && bp_get(reply,"mainBufferedInfo"));
+    st=bp_get(list->items[count],"audioOutputFormatsExtended");
+    VERIFY(st && st->n==2 && st->items[0]->u==65 && st->items[1]->u==23);
+    VERIFY(transact(s,"TEARDOWN","/",NULL,&reply)==200 && !s->buffered);
+    s->have_shared=0;
+    g_opt.f3_51=0;
+#endif
     /* 0123 (USB1) carries the F32 six-channel route: it must negotiate CP103 as well. */
     g_opt.aux_source=0x123;
     VERIFY(transact(s,"SETUP","/",bp_dict(),&reply)==200);
@@ -244,17 +260,27 @@ int airplay_replay_test(void)
     }
     puts("CP103 background TCP 6 APAC packets -> fill_multi -> A2I OK");
     puts("CP103 Unix anchor and 1 GHz media scale render exact PCM");
-    for(i=0;i<6;i++){
+    unsigned impulses=6;
+#ifdef CP103_AUTO_EQ
+    impulses=12;
+#endif
+    for(i=0;i<impulses;i++){
+        g_opt.f3_51=i>=6;
         VERIFY(transact(s,"FLUSHBUFFERED","/",bp_dict(),&reply)==200);
-        replay_inject_channel(s->buffered,i);
+        replay_inject_channel(s->buffered,i%6);
         s->test_mono_us=1100000+i*30000;
         d=bp_dict();
         bp_set(d,"rate",bp_real(1));bp_set(d,"mediaTimeScale",bp_int(48000));
         bp_set(d,"mediaTimeValue",bp_int(0));bp_set(d,"networkTimeSecs",bp_int(replay_unix_sec+11));
         bp_set(d,"networkTimeFrac",bp_uint(((s->test_mono_us-1000000)*4294967296LL/1000000)<<32));
         VERIFY(transact(s,"SETRATEANCHORTIME","/",d,&reply)==200);
-        VERIFY(replay_a2i_impulse(i));
+        VERIFY(replay_a2i_impulse(i%6));
     }
+#ifdef CP103_AUTO_EQ
+    puts("CP103 F3 opt-in negotiated and isolated PCM 6/6 OK");
+    g_opt.f3_51=0;
+    g_opt.aux_source=0xfc;
+#endif
     puts("CP103 A2I isolated PCM 6/6 C,L,R,Ls,Rs,LFE -> 4,2,3,5,6,7 OK");
     VERIFY(transact(s,"POST","/command",speech_event(1),&reply)==200 && replay_voice(1));
     VERIFY(transact(s,"POST","/command",speech_event(0),&reply)==200 && replay_voice(2));

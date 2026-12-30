@@ -1080,7 +1080,7 @@ static void fc_apac_close(void)
  * the upstream first-write stereo layout flag and automatic start. */
 static int main_factory(void)
 {
-    return g_opt.aux_source == 0x123 || g_opt.aux_source == 0x122 || g_opt.aux_source == 0xFC || g_opt.aux_source == 0x27;
+    return cp_f3_multichannel() || g_opt.aux_source == 0x123 || g_opt.aux_source == 0x122 || g_opt.aux_source == 0xFC || g_opt.aux_source == 0x27;
 }
 static int factory_out(const struct out *o)
 {
@@ -1749,7 +1749,7 @@ static void fill_multi(short* o, unsigned frames)
     /* Stereo fallback on the multichannel USB/HDD sources: the probe showed slots 2-7 are heard (slots 0-1 were
      * silent), while rs_fill puts stereo in 0-1. Mirror L/R to 2-3 so the front pair is heard with 0xb0c00800.
      * (CP103's 6-channel path writes its own slots; this is only the no-CP103 stereo fallback.) */
-    if (g_opt.aux_source == 0x123 || g_opt.aux_source == 0x122 || g_opt.aux_source == 0xFC || g_opt.aux_source == 0x27)
+    if (main_factory())
         for (i = 0; i < frames; ++i) {
             o[8 * i + 2] = o[8 * i];
             o[8 * i + 3] = o[8 * i + 1];
@@ -1972,9 +1972,9 @@ int audio_start(void)
         say("[FC141] 00FC manual trial %s",fc_output ? "available" : "unavailable");
     }
 #elif defined(CP103_AUTO_EQ)
-    if (g_opt.aux_source==0xfc && !strcmp(g_main.endpoint,"input_multich_0")) {
+    if ((g_opt.aux_source==0xfc || cp_f3_multichannel()) && !strcmp(g_main.endpoint,"input_multich_0")) {
         fc_output=fc_apac_map(1);
-        say("[FC142] 00FC APAC monitor %s",fc_output ? "ready" : "unavailable");
+        say("[FC143] %04X APAC monitor %s",g_opt.aux_source,fc_output ? "ready" : "unavailable");
     }
 #endif
     if (pthread_create(&g_main_thread, 0, main_thread, 0)) {

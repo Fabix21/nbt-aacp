@@ -9,8 +9,9 @@ build_qnx.use_toolchain()
 compiler=build_qnx.tool('qcc')
 inc=[cp,cp/'lwip_port',work/'lwip/src/include',work/'monocypher/src',work/'monocypher/src/optional',
      work/'opus/include',work/'faad2/include',work/'mbedtls-3.6.7/include']
+eq_flags=['-DCP103_AUTO_EQ'] if os.environ.get('NBT_FC_AUTO_EQ')=='1' else []
 obj=out/'nbt_carplay_offline.o'
-run(compiler,*build_qnx.CC,'-O2','-Wall','-Wextra','-Wc,-std=gnu99','-DCP103_OFFLINE','-Wc,-ffunction-sections',
+run(compiler,*build_qnx.CC,'-O2','-Wall','-Wextra','-Wc,-std=gnu99','-DCP103_OFFLINE',*eq_flags,'-Wc,-ffunction-sections',
     *['-I'+i.as_posix() for i in inc],'-c',cp/'nbt_carplay.c','-o',obj,cwd=out)
 replay=cc(here/'replay.c',['-DCP103_TEST','-DCP103_EMBEDDED'])
 from loop import objects as loop_objects
@@ -31,7 +32,7 @@ extra.append(mix)
 def airplay(fixture):
     dest=out/('fixture.o' if fixture else 'airplay.o')
     flags=['-DCP103_FIXTURE'] if fixture else []
-    run(compiler,*build_qnx.CC,'-O2','-Wc,-std=gnu99','-DCP103_OFFLINE','-Wc,-ffunction-sections',
+    run(compiler,*build_qnx.CC,'-O2','-Wc,-std=gnu99','-DCP103_OFFLINE',*eq_flags,'-Wc,-ffunction-sections',
         *flags,*['-I'+i.as_posix() for i in inc],'-c',cp/'cp_airplay.c','-o',dest,cwd=out)
     return dest
 libs=['ffmpeg-lib/libavcodec.a','ffmpeg-lib/libavutil.a']

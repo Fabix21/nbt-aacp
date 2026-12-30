@@ -5,21 +5,23 @@
 #include "most/client.hpp"
 #include "../../carplay/fc_apac_live.h"
 #include <stdio.h>
-#ifndef FC142_TEST
+#ifndef FC143_TEST
 #include "log_stamp.hpp"
 #endif
-namespace fc142 {
+namespace fc143 {
 using namespace nbt::most;
 
 struct Route {
-    unsigned amp, hdd, generation;
-    bool playing;
+    unsigned amp, player, generation;
+    bool playing, f3;
+    unsigned source() const { return f3 ? 0xf3 : 0xfc; }
+    unsigned instance() const { return f3 ? 0x50 : 0x40; }
     uint8_t bytes[8];
     unsigned updates, recipient;
     uint32_t when;
     void change(unsigned a,unsigned h,bool active) {
-        if (amp==a && hdd==h && playing==active) return;
-        amp=a; hdd=h; playing=active; ++generation; updates=0;
+        if (amp==a && player==h && playing==active) return;
+        amp=a; player=h; playing=active; ++generation; updates=0;
     }
     void registry(const uint8_t *p,uint32_t len) {
         unsigned a=0,h=0;
@@ -29,8 +31,9 @@ struct Route {
                 if (key==0x2202) {
                     if (addr<0x100 || addr>0x1ff || (a && a!=addr)) { a=0; break; }
                     a=addr;
-                } else if (key==0x2440) {
-                    if (addr<0x2000 || addr>0x20ff || (h && h!=addr)) { h=0; break; }
+                } else if (key==0x2400+instance()) {
+                    const bool owner=(addr>>8)==0x20 || (f3 && (addr>>8)==0x10);
+                    if (!owner || (h && h!=addr)) { h=0; break; }
                     h=addr;
                 }
             }
@@ -40,9 +43,9 @@ struct Route {
     void receive(const View& v,MsgClass cls) {
         if (cls!=kNormal && cls!=kNoInfo) return;
         if (v.src==0x100e && v.fblock==3 && !v.inst && v.fkt==0xc03 && v.op==kOpStatus) {
-            change(amp,hdd,v.len==5 && !v.data[0] && !v.data[1] && !v.data[2] &&
-                   v.data[3]==0xfc && !v.data[4]);
-        } else if (playing && hdd && v.src==hdd && v.fblock==0x24 && v.inst==0x40 &&
+            change(amp,player,v.len==5 && !v.data[0] && !v.data[1] && !v.data[2] &&
+                   v.data[3]==source() && !v.data[4]);
+        } else if (playing && player && v.src==player && v.fblock==0x24 && v.inst==instance() &&
                    v.fkt==0xc2a && v.op==kOpStatus && v.len==8) {
             memcpy(bytes,v.data,8);
             recipient=v.dst;
@@ -64,9 +67,9 @@ struct Control {
             generation=r.generation;
             device=local;
         }
-        if (!local || !r.playing || !r.amp || !r.hdd || local==r.hdd || local==r.amp) return None;
+        if (!local || !r.playing || !r.amp || !r.player || local==r.player || local==r.amp) return None;
         m.src=local; m.txType=0; m.varTag=1; m.varVal=0; m.hdrTag=0xffff;
-        m.fblock=0x24; m.inst=0x40; m.fkt=0xc2a; m.data.clear();
+        m.fblock=0x24; m.inst=r.instance(); m.fkt=0xc2a; m.data.clear();
         // Let any later, native notification to the amp take precedence.
         if (sent && r.updates!=seen && r.recipient==r.amp) {
             sent=false;
@@ -92,23 +95,24 @@ struct Control {
             // BMW's Reset and SendEQ uses SrcNr 0 and unknown sampling frequency.
             // Active SendEQ uses 02 for the factory 44.1 kHz output.
             bool idle=base[0]==0 && base[7]==0xff;
-            bool stereo=(base[0]==1 || base[0]==2) && base[7]==2;
+            bool stereo=(base[0]==1 || (!r.f3 && base[0]==2)) && base[7]==2;
             if (base[3]!=2 || (!idle && !stereo) || base[2]!=0xff ||
                 base[4] || base[5] || base[6]!=16)
                 return Unknown;
             m.dst=r.amp; m.opType=kOpStatus; m.data.assign(base,base+8);
-            m.data[0]=2; m.data[3]=0x0d; m.data[7]=2;
+            // AuxInOE1 has only SrcNr 1. HDD uses SrcNr 2 for multichannel.
+            m.data[0]=r.f3 ? 1 : 2; m.data[3]=0x0d; m.data[7]=2;
             return Report;
         }
         if (requested && now-asked<1000) return None;
         if (gets>=2) { done=true; return Missing; }
         requested=true; asked=now; ++gets; seen=r.updates;
-        m.dst=r.hdd; m.opType=kOpGet;
+        m.dst=r.player; m.opType=kOpGet;
         return Get;
     }
 };
 
-#ifndef FC142_TEST
+#ifndef FC143_TEST
 static pthread_mutex_t mx=PTHREAD_MUTEX_INITIALIZER;
 static Route route;
 static Control ctl;
@@ -119,13 +123,13 @@ static void info(const uint8_t *p,uint32_t len) {
 }
 static void tap(const View& v,MsgClass cls) {
     if (v.fblock!=3 && v.fblock!=0x24) return;
-    if (v.fblock==0x24 && v.inst==0x40 && v.fkt==0xc2a &&
+    if (v.fblock==0x24 && v.inst==route.instance() && v.fkt==0xc2a &&
         (cls==kTxStatus || v.op==kOpError))
-        stamped("[FC142] C2A %04X->%04X txs=%d var=%u err=%d\n",v.src,v.dst,
+        stamped("[FC143] C2A %04X->%04X txs=%d var=%u err=%d\n",v.src,v.dst,
                int(cls==kTxStatus),v.varVal,v.op==kOpError && v.len ? int(v.data[0]) : -1);
-    if (v.fblock==0x24 && v.inst==0x40 && v.fkt==1 && v.op==kOpSet &&
+    if (v.fblock==0x24 && v.inst==route.instance() && v.fkt==1 && v.op==kOpSet &&
         cls==kNormal && v.len==5 && v.data[3]==12 && v.data[4]==42)
-        stamped("[FC142] C2A subscription ctrl=%u listener=%02X%02X owner=%04X\n",
+        stamped("[FC143] C2A subscription ctrl=%u listener=%02X%02X owner=%04X\n",
                 v.data[0],v.data[1],v.data[2],v.dst);
     pthread_mutex_lock(&mx);
     route.receive(v,cls);
@@ -154,19 +158,19 @@ static void poll(Client& client,uint32_t now,bool media) {
     bool active=fresh(now,media && self && r.playing);
     static int prev=-1;
     if (ctl.generation!=r.generation || prev!=int(active)) {
-        stamped("[FC142] sourceFC=%d apac=%d amp22/02=%04X hdd24/40=%04X me=%04X\n",
-               r.playing,active,r.amp,r.hdd,self);
+        stamped("[FC143] source=%04X active=%d apac=%d amp22/02=%04X player24/%02X=%04X me=%04X\n",
+               r.source(),r.playing,active,r.amp,r.instance(),r.player,self);
         prev=int(active);
     }
     Msg m;
     Action act=ctl.step(r,self,now,active,m);
     if (act==None) return;
-    if (act==Missing) { stamped("[FC142] no fresh HDD C2A status, skip\n"); return; }
+    if (act==Missing) { stamped("[FC143] no fresh player C2A status, skip\n"); return; }
     if (act==Report || act==Native || act==Unknown)
-        stamped("[FC142] BMW C2A=%02X %02X %02X %02X %02X %02X %02X %02X\n",
+        stamped("[FC143] BMW C2A=%02X %02X %02X %02X %02X %02X %02X %02X\n",
                 r.bytes[0],r.bytes[1],r.bytes[2],r.bytes[3],r.bytes[4],r.bytes[5],r.bytes[6],r.bytes[7]);
     if (act==Native || act==Unknown) {
-        stamped("[FC142] native slot=%u channels=%02X %s\n",r.bytes[0],r.bytes[3],
+        stamped("[FC143] native slot=%u channels=%02X %s\n",r.bytes[0],r.bytes[3],
                act==Native ? "already 5.1" : "unsupported template");
         return;
     }
@@ -176,8 +180,8 @@ static void poll(Client& client,uint32_t now,bool media) {
     if (!valid || client.state()!=kUp || client.deviceId()!=self) return;
     bool ok=client.send(m);
     if (act==Report) ctl.sent=ok;
-    if (act==Get) stamped("[FC142] C2A get attempt=%u queued=%d\n",ctl.gets,ok);
-    else stamped("[FC142] C2A %s dst=%04X slot=%u channels=%02X queued=%d (not confirmation)\n",
+    if (act==Get) stamped("[FC143] C2A get attempt=%u queued=%d\n",ctl.gets,ok);
+    else stamped("[FC143] C2A %s dst=%04X slot=%u channels=%02X queued=%d (not confirmation)\n",
                 act==Report ? "report" : "restore",m.dst,m.data[0],m.data[3],ok);
 }
 #endif

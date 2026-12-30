@@ -127,7 +127,7 @@ int replay_a2i_block(unsigned k)
         A2CHECK(!controller->last);
         munmap(controller,sizeof *controller);
         fc_apac_close();
-        puts("CP103 FC142 APAC monitor and close OK");
+        puts("CP103 FC143 APAC monitor and close OK");
 #else
         A2CHECK(controller->generation==1 && controller->format==0);
         munmap(controller,sizeof *controller);
@@ -145,7 +145,8 @@ int replay_a2i_impulse(unsigned channel)
 {
     static const unsigned expected[6]={4,2,3,5,6,7};
     unsigned k,i,j,peak=0;
-    A2CHECK(mock_begin(0xfc,0));
+    A2CHECK(mock_begin(g_opt.f3_51 ? 0xf3 : 0xfc,0));
+    A2CHECK(mock.config.cookie==0x0abababa);
     for(k=0;k<4;k++){
         A2CHECK(mock_pump()==1 && !mock.bad);
         for(i=0;i<256;i++){

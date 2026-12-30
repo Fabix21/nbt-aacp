@@ -49,7 +49,7 @@ assert b'--cp103-replay' not in data and b'[CP103] pcm index=' in data
 for marker in (b'--fc-layout-test', b'--fc-layout-refresh', b'/dev/sysregs/AUDIO_CHANNEL_0'):
     assert (marker in data)==bool(layout_flags),marker
 digest=hashlib.sha256(data).hexdigest()
-assert (b'revision=0142 layout=auto-c2a' in data)==auto_eq
-assert (b'/nbt-fc142-apac' in data)==auto_eq
+assert (b'revision=0143 layout=auto-c2a' in data)==auto_eq
+assert (b'/nbt-fc143-apac' in data)==auto_eq
 (dest/'SHA256.txt').write_text(digest+'  nbt_carplay\n')
 print(target,len(data),digest)

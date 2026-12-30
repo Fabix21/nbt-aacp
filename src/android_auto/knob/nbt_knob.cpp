@@ -1733,7 +1733,7 @@ int g_mapView = -1;       // its last status; -1: none, older software gives non
 bool g_mapAsk = true, g_mapLate = false;   // late: our 2 came after iDrive's 1, so a map on screen is frozen
 void onScrInfo(uint32_t id, const uint8_t* p, uint32_t len, void*) {
 #ifdef CP103_AUTO_EQ
-    if (g_auxSource==0xfc && id==nbt::most::kAttrRegistry) fc142::info(p,len);
+    if ((g_auxSource==0xfc || fc143::route.f3) && id==nbt::most::kAttrRegistry) fc143::info(p,len);
 #endif
     if (id != 0xC0000001u || len < 4) return;
     const uint32_t n = nbt::most::rdLe32(p);
@@ -4674,7 +4674,7 @@ unsigned g_motionNew = 0;   // kinds heard for the first time, for the main loop
 
 void onMotionTap(const nbt::most::View& m, nbt::most::MsgClass c, void*) {
 #ifdef CP103_AUTO_EQ
-    if (g_auxSource==0xfc) fc142::tap(m,c);
+    if (g_auxSource==0xfc || fc143::route.f3) fc143::tap(m,c);
     if (!g_motionOn) return;
 #endif
     if (m.fblock != 0x05 || m.inst != 0x00 || m.op != nbt::most::kOpStatus ||
@@ -4879,7 +4879,8 @@ int main(int argc, char** argv) {
     if (const char* v = getenv("NBT_CAR_GPS")) g_motionOn = !trace && !strcmp(v, "1");
     bool needTap=g_motionOn;
 #ifdef CP103_AUTO_EQ
-    const bool autoEq=!trace && sends.empty() && g_auxSource==0xfc;
+    fc143::route.f3=g_auxSource==0xf3 && getenv("NBT_F3_51") && !strcmp(getenv("NBT_F3_51"),"1");
+    const bool autoEq=!trace && sends.empty() && (g_auxSource==0xfc || fc143::route.f3);
     needTap=needTap || autoEq;
 #endif
     if (needTap && !most.setTap(&onMotionTap, NULL)) {
@@ -4996,7 +4997,7 @@ int main(int argc, char** argv) {
                 bool media=sessionRunning() && carPlaySession() && flagHas(kOutOpen) &&
                     !flagHas(kSiriMicWant) && !flagHas(kPhoneCall) && !flagHas(kPromptReq) &&
                     !flagHas("/fs/ram3/nbt-aa-call") && !flagHas("/fs/ram3/nbt-cp-tel-want");
-                fc142::poll(most,(uint32_t)tick,media);
+                fc143::poll(most,(uint32_t)tick,media);
             }
         }
 #endif
@@ -5013,7 +5014,7 @@ int main(int argc, char** argv) {
     }
     if (!trace) unlink(kOutWant);
 #ifdef CP103_AUTO_EQ
-    if (autoEq) fc142::poll(most,(uint32_t)nowMs(),false);
+    if (autoEq) fc143::poll(most,(uint32_t)nowMs(),false);
 #endif
 #ifdef CP103_LAYOUT_TRIAL
     if (g_fcTrialMonitor) unlink(kFcPlaying);

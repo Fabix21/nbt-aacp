@@ -700,6 +700,9 @@ int main(int argc, char** argv)
     g_opt.media_out = getenv("NBT_AA_MEDIA_OUT") ? getenv("NBT_AA_MEDIA_OUT") : "input_multich_0";
     g_opt.prompt_out = getenv("NBT_AA_PROMPT_OUT");
     g_opt.aux_source = getenv("NBT_AUX_SOURCE") ? (unsigned)strtoul(getenv("NBT_AUX_SOURCE"), 0, 16) : 0xf3;
+#ifdef CP103_AUTO_EQ
+    g_opt.f3_51 = getenv("NBT_F3_51") && !strcmp(getenv("NBT_F3_51"),"1");
+#endif
     g_opt.knob_invert = getenv("NBT_KNOB_INVERT") && !strcmp(getenv("NBT_KNOB_INVERT"), "1");
     g_opt.right_hand_drive = getenv("NBT_DRIVE_SIDE") && !strcmp(getenv("NBT_DRIVE_SIDE"), "right");
     /* "Prefer rounded corners" (iDrive's Advanced page, 2026-12-03): read once per run, so it applies at the next
@@ -782,8 +785,8 @@ int main(int argc, char** argv)
     say("[CP103] build=FC1 source=%04X enabled=%d revision=0141 layout=manual",
         g_opt.aux_source, g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
 #elif defined(CP103_AUTO_EQ)
-    say("[CP103] build=FC1 source=%04X enabled=%d revision=0142 layout=auto-c2a",
-        g_opt.aux_source, g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
+    say("[CP103] build=FC1 source=%04X enabled=%d revision=0143 layout=auto-c2a",
+        g_opt.aux_source, g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123 || cp_f3_multichannel()));
 #else
     say("[CP103] build=FC1 source=%04X enabled=%d revision=0131",g_opt.aux_source,
         g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
