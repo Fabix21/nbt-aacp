@@ -28,28 +28,54 @@ jobs:
           tag=$(gh api 'repos/valinet/nbt-aacp/releases?per_page=50' --jq '[.[] | select(.draft == false and .published_at != null)] | sort_by(.published_at) | last | .tag_name')
           [[ "$tag" =~ ^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}\.[0-9]+-[0-9a-fA-F]+$ ]] || { echo 'Unexpected upstream tag'; exit 1; }
           git remote add upstream https://github.com/valinet/nbt-aacp.git
-          git fetch upstream "refs/tags/$tag:refs/tags/$tag"
+          git fetch --no-tags upstream "refs/tags/$tag:refs/tags/$tag"
+          echo "Checking upstream $tag against $(git rev-parse HEAD)."
           if ! git merge-base --is-ancestor "refs/tags/$tag^{commit}" HEAD; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
             if ! git merge --no-ff --no-edit "refs/tags/$tag"; then
-              echo 'Upstream merge has conflicts; branch was not pushed.'
+              echo "::error::Could not merge $tag. No changes were pushed."
+              git diff --name-only --diff-filter=U | while IFS= read -r path; do
+                echo "::error file=$path::Resolve the upstream conflict with $tag before rebuilding CP103."
+              done
               git merge --abort || true
               exit 1
             fi
             gcc -std=gnu99 -O1 -Isrc/carplay src/carplay/test_audio_rate_host.c -lpthread -lrt -ldl -lm -o /tmp/cp-rate
             /tmp/cp-rate
+            gcc -std=gnu99 -O1 -DCP103_FC_DIAG -Isrc/carplay src/carplay/test_audio_rate_host.c -lpthread -lrt -ldl -lm -o /tmp/cp-buffered
+            /tmp/cp-buffered
             gcc -std=gnu99 -O1 -Isrc/carplay src/carplay/test_audio_loss_host.c -lpthread -lrt -ldl -lm -o /tmp/cp-loss
             /tmp/cp-loss
             git push origin HEAD:refs/heads/fabix/cp103-51-public
           fi
+      - name: Check the release build and recover one failed attempt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=fabix/cp103-51-public
           head=$(git rev-parse HEAD)
           # A push by GITHUB_TOKEN does not fire the push workflow. Dispatch it explicitly.
-          # Also recover from a previous successful push whose dispatch failed.
-          existing=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-cp103.yml --branch fabix/cp103-51-public --limit 50 --json headSha | jq --arg head "$head" '[.[] | select(.headSha == $head)] | length')
-          if [ "$existing" = 0 ]; then
-            gh workflow run build-cp103.yml --repo "$GITHUB_REPOSITORY" --ref fabix/cp103-51-public
-            echo "Dispatched build for $head after upstream $tag."
-          else
-            echo "A build already exists for $head; no duplicate was dispatched."
-          fi
+          # Only this workflow and this revision count. Never publish twice or retry indefinitely.
+          runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-cp103.yml/runs?branch=fabix%2Fcp103-51-public&head_sha=$head&per_page=100")
+          decision=$(jq -er --arg head "$head" --arg branch "$branch" '
+            [.workflow_runs[] | select(.head_sha == $head and .head_branch == $branch)] |
+            if any(.status != "completed" or .conclusion == "success") then "covered"
+            elif length == 0 then "new"
+            elif length == 1 and .[0].run_attempt == 1 and .[0].conclusion == "failure" then "retry"
+            else "stopped" end' <<< "$runs")
+          case "$decision" in
+            covered) echo "Build for $head is active or already succeeded." ;;
+            stopped) echo "::warning::Build for $head needs manual review. No further automatic attempts." ;;
+            new|retry)
+              current=$(git ls-remote --exit-code origin "refs/heads/$branch" | cut -f1)
+              if [[ "$current" != "$head" ]]; then
+                echo "Branch advanced during sync. Leaving the newer build alone."
+                exit 0
+              fi
+              gh workflow run build-cp103.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+              echo "Dispatched $decision build for $head."
+              ;;
+          esac
