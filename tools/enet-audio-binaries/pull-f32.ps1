@@ -1,5 +1,6 @@
 # Windows PowerShell 5.1. Binary stream over one SSH connection.
 # Only read fixed audio program paths from the head unit. Save locally.
+param([switch]$Resume)
 $ErrorActionPreference = 'Stop'
 $wire = [Text.Encoding]::GetEncoding(28591)
 function Read-F32Reply([string]$Command, [int]$Seconds=45) {
@@ -28,22 +29,63 @@ function Read-F32Reply([string]$Command, [int]$Seconds=45) {
     $pos+=$id.Length+1
     [pscustomobject]@{Status=$status; Body=$data.Substring($pos,$data.LastIndexOf($id,[StringComparison]::Ordinal)-$pos)}
 }
+function Test-F32Program([byte[]]$data, [int]$machine) {
+    if ($data.Length -lt 52 -or [BitConverter]::ToString($data,0,6) -ne '7F-45-4C-46-01-01' -or
+        [BitConverter]::ToUInt16($data,18) -ne $machine) { return $false }
+    # ELF32 little endian: both tables and every loadable file range must fit.
+    $ph=[long][BitConverter]::ToUInt32($data,28)
+    $sh=[long][BitConverter]::ToUInt32($data,32)
+    $stride=[int][BitConverter]::ToUInt16($data,42)
+    $count=[int][BitConverter]::ToUInt16($data,44)
+    if ($ph -lt 52 -or $stride -lt 32 -or !$count -or $ph+$stride*$count -gt $data.Length) { return $false }
+    if ($sh + [long][BitConverter]::ToUInt16($data,46)*[BitConverter]::ToUInt16($data,48) -gt $data.Length) { return $false }
+    $loads=0
+    for ($i=0; $i -lt $count; $i++) {
+        $at=$ph+$i*$stride
+        if ([BitConverter]::ToUInt32($data,$at) -ne 1) { continue }
+        $loads++
+        if ([long][BitConverter]::ToUInt32($data,$at+4)+[BitConverter]::ToUInt32($data,$at+16) -gt $data.Length) { return $false }
+    }
+    return ($loads -gt 0)
+}
 function Save-F32Program($item, [string]$dir) {
+    $log=Join-Path $dir 'report.txt'
     foreach ($path in $item.Paths) {
         # Paths are constants supplied by the script. Never use a remote filename on the PC.
         if ($path -notmatch '^/[A-Za-z0-9_/-]+$') { throw 'Bledna sciezka.' }
-        $probe=Read-F32Reply ('if test -f '+$path+' && test -r '+$path+'; then wc -c < '+$path+' 2>/dev/null || cksum '+$path+'; else false; fi') 12
-        if ($probe.Status -ne 0) { continue }
-        $n=0
-        if ($probe.Body -match '^\s*(\d+)\s*$') { $n=[long]$Matches[1] }
-        elseif ($probe.Body -match '^\s*\d+\s+(\d+)\s') { $n=[long]$Matches[1] }
-        if ($n -lt 52 -or $n -gt 32000000) { Write-Warning "Brak pewnego rozmiaru $path"; continue }
-        $resp=Read-F32Reply ('cat '+$path) 90
+        # QNX ziploader entries may be readable even though test -f is false.
+        # ls is diagnostic only. Its size may describe a compressed backing file.
+        $meta=Read-F32Reply ('ls -ld '+$path+' 2>&1') 12
+        $line=($meta.Body.Trim() -replace '[^ -~]',' ')
+        Add-Content -LiteralPath $log -Encoding Ascii -Value "STAT $path rc=$($meta.Status) $($line.Substring(0,[Math]::Min(240,$line.Length)))"
+        $resp=Read-F32Reply ('cat '+$path+' 2>&1') 90
+        if ($resp.Status -ne 0) {
+            $reason='unknown'
+            if ($resp.Body.Length -lt 512 -and $resp.Body -match '^[\x20-\x7e\r\n\t]+$') {
+                $reason=$resp.Body.Trim() -replace '[\r\n\t]+',' '
+            }
+            Add-Content -LiteralPath $log -Encoding Ascii -Value "READ $path rc=$($resp.Status) $reason"
+            continue
+        }
         $data=$wire.GetBytes($resp.Body)
-        if ($resp.Status -ne 0 -or $data.Length -ne $n) { Write-Warning "Niepelny plik $path"; continue }
-        if ([BitConverter]::ToString($data,0,6) -ne '7F-45-4C-46-01-01' -or
-            [BitConverter]::ToUInt16($data,18) -ne $item.Machine) {
-            Write-Warning "Nieoczekiwany format lub procesor $path"
+        $n=$data.Length
+        if (!(Test-F32Program $data $item.Machine)) {
+            Add-Content -LiteralPath $log -Encoding Ascii -Value "INVALID_ELF $path bytes=$n expectedMachine=$($item.Machine)"
+            continue
+        }
+        $probe=Read-F32Reply ('wc -c < '+$path+' 2>/dev/null || cksum '+$path+' 2>/dev/null') 30
+        $expected=0
+        if ($probe.Status -eq 0 -and $probe.Body -match '^\s*(\d+)\s*$') { $expected=[long]$Matches[1] }
+        elseif ($probe.Status -eq 0 -and $probe.Body -match '^\s*\d+\s+(\d+)\s') { $expected=[long]$Matches[1] }
+        if (!$expected) {
+            # With no usable byte count require two identical successful reads.
+            $again=Read-F32Reply ('cat '+$path+' 2>&1') 90
+            if ($again.Status -ne 0 -or ![string]::Equals($resp.Body,$again.Body,[StringComparison]::Ordinal)) {
+                Add-Content -LiteralPath $log -Encoding Ascii -Value "RECHECK_FAILED $path bytes=$n"
+                continue
+            }
+        } elseif ($expected -ne $n) {
+            Add-Content -LiteralPath $log -Encoding Ascii -Value "SIZE_MISMATCH $path bytes=$n expected=$expected"
             continue
         }
         $file=Join-Path $dir $item.Name
@@ -61,12 +103,12 @@ function Save-F32Program($item, [string]$dir) {
 function Get-F32Programs([string]$dir) {
     $result=0
     $null=Read-F32Reply 'PATH=/boot/bin:/bin:/usr/bin:/opt/sys/bin:$PATH; export PATH' 100
-    foreach ($item in @(
-        @{Name='dev-ioamp-router-intel'; Machine=3; Paths=@('/opt/sys/bin/dev-ioamp-router','/opt/mm/bin/dev-ioamp-router')},
-        @{Name='NBTMediaMainApp'; Machine=3; Paths=@('/opt/mm/bin/zipped/NBTMediaMainApp','/opt/mm/bin/NBTMediaMainApp')}
-    )) {
-        Write-Host "Pobieranie $($item.Name) z hu-intel"
+    if (!$Resume) {
+        $item=@{Name='dev-ioamp-router-intel'; Machine=3; Paths=@('/opt/sys/bin/dev-ioamp-router','/opt/mm/bin/dev-ioamp-router')}
+        Write-Host 'Pobieranie dev-ioamp-router z hu-intel'
         if (Save-F32Program $item $dir) { $result++ }
+    } else {
+        Add-Content -LiteralPath (Join-Path $dir 'report.txt') -Encoding Ascii -Value 'SKIP dev-ioamp-router-intel (resume)'
     }
     # ARM watchdog log from this F32 puts both programs in opt/mm/bin.
     # Only use a filesystem export already available on the head unit.
@@ -80,10 +122,11 @@ function Get-F32Programs([string]$dir) {
     if (!$nodes.Count) { Write-Warning 'Nie widac systemu plikow ARM przez Qnet.' }
     $armPaths=@(foreach ($node in $nodes) {
         "$node/opt/mm/bin/AudioProcess"; "$node/opt/mm/bin/zipped/AudioProcess"
-        "$node/bin/AudioProcess"; "$node/opt/sys/bin/AudioProcess"
+        "$node/bin/AudioProcess"; "$node/opt/sys/bin/AudioProcess"; "$node/proc/boot/AudioProcess"
     })
     $routerPaths=@(foreach ($node in $nodes) {
-        "$node/opt/mm/bin/dev-ioamp-router"; "$node/opt/sys/bin/dev-ioamp-router"
+        "$node/opt/mm/bin/dev-ioamp-router"; "$node/opt/mm/bin/zipped/dev-ioamp-router"
+        "$node/opt/sys/bin/dev-ioamp-router"; "$node/bin/dev-ioamp-router"; "$node/proc/boot/dev-ioamp-router"
     })
     foreach ($item in @(
         @{Name='AudioProcess'; Machine=40; Paths=$armPaths},
@@ -92,6 +135,9 @@ function Get-F32Programs([string]$dir) {
         Write-Host "Pobieranie $($item.Name) z ARM"
         if (Save-F32Program $item $dir) { $result++ }
     }
+    $item=@{Name='NBTMediaMainApp'; Machine=3; Paths=@('/opt/mm/bin/zipped/NBTMediaMainApp','/opt/mm/bin/NBTMediaMainApp')}
+    Write-Host 'Pobieranie NBTMediaMainApp z hu-intel'
+    if (Save-F32Program $item $dir) { $result++ }
     return $result
 }
 function Start-F32Copy {
@@ -112,7 +158,7 @@ function Start-F32Copy {
     $dir=Join-Path $base ("F32-audio-$(Get-Date -Format yyyyMMdd-HHmmss-fff)")
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     $report=Join-Path $dir 'report.txt'
-    Set-Content -LiteralPath $report -Encoding Ascii -Value "F32 audio $(Get-Date -Format o)"
+    Set-Content -LiteralPath $report -Encoding Ascii -Value "F32 audio v3 $(Get-Date -Format o)"
     $started=$false
     $n=0
     try {
@@ -132,12 +178,13 @@ function Start-F32Copy {
     }
     $zip=$dir+'.zip'
     Compress-Archive -LiteralPath $dir -DestinationPath $zip
-    if ($n -eq 4) { Write-Host 'Pobrano wszystkie 4 pliki.' -ForegroundColor Green }
+    $total=if ($Resume) {3} else {4}
+    if ($n -eq $total) { Write-Host "Pobrano wszystkie pliki ($n)." -ForegroundColor Green }
     else { Write-Warning 'Zapis czesciowy. W ZIP jest raport i wszystkie poprawnie pobrane pliki.' }
     Write-Host "Przekaz prywatnie ZIP: $zip" -ForegroundColor Cyan
-    return $n
+    return ($n -eq $total)
 }
 if ($MyInvocation.InvocationName -ne '.') {
-    try { if ((Start-F32Copy) -ne 4) { exit 2 } }
+    try { if (!(Start-F32Copy)) { exit 2 } }
     catch { Write-Host ("Blad: " + $_.Exception.Message) -ForegroundColor Red; exit 1 }
 }
