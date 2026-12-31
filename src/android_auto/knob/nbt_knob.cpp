@@ -4855,7 +4855,7 @@ int main(int argc, char** argv) {
     if (const char* v = getenv("NBT_CAR_GPS")) g_motionOn = !trace && !strcmp(v, "1");
     bool needTap=g_motionOn;
 #ifdef CP103_AUTO_EQ
-    surround::route.f3=g_auxSource==0xf3 && getenv(NBT_F3_ENV) && !strcmp(getenv(NBT_F3_ENV),"1");
+    surround::route.f3=g_auxSource==0xf3 && surround_f3_mode(getenv(NBT_F3_ENV))!=NBT_F3_DEFAULT;
     const bool autoEq=!trace && sends.empty() && surround_eq_source(g_auxSource,surround::route.f3);
     if (autoEq) surround::open_status();
     needTap=needTap || autoEq;

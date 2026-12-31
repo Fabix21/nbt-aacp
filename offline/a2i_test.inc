@@ -117,13 +117,20 @@ int replay_a2i_block(unsigned k)
 int replay_a2i_impulse(unsigned channel)
 {
     static const unsigned expected[6]={4,2,3,5,6,7};
-    unsigned k,i,j,peak=0;
+    unsigned k,i,j,peak=0,monitor=0;
+    /* Compare every output sample across all three profiles, including the FIR tail. */
+    static short reference[6][4][256][6];
     A2CHECK(mock_begin(g_opt.f3_51 ? 0xf3 : 0xfc,0));
     A2CHECK(mock.config.cookie==0x0abababa);
+    fc_output=fc_apac_map(1);
+    A2CHECK(fc_output);
     for(k=0;k<4;k++){
         A2CHECK(mock_pump()==1 && !mock.bad);
         for(i=0;i<256;i++){
             short *o=mock.buf+8*i;
+            if(o[0] || o[1]) ++monitor;
+            if(!g_opt.f3_51) memcpy(reference[channel][k][i],o+2,12);
+            else A2CHECK(!memcmp(reference[channel][k][i],o+2,12));
             for(j=2;j<8;j++){
                 if(j!=expected[channel]) A2CHECK(o[j]==0);
                 else if(o[j]>0 && (unsigned)o[j]>peak) peak=o[j];
@@ -131,7 +138,9 @@ int replay_a2i_impulse(unsigned channel)
             if(channel==5) A2CHECK(!o[0] && !o[1]);
         }
     }
+    A2CHECK((monitor!=0)==(channel!=5 && g_opt.f3_51!=NBT_F3_SLOTS_ONLY));
     out_close(&g_main);
+    fc_apac_close();
     A2CHECK(peak>5000 && mock.starts==1);
     return 1;
 }

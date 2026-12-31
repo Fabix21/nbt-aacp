@@ -693,7 +693,7 @@ int main(int argc, char** argv)
     g_opt.prompt_out = getenv("NBT_AA_PROMPT_OUT");
     g_opt.aux_source = getenv("NBT_AUX_SOURCE") ? (unsigned)strtoul(getenv("NBT_AUX_SOURCE"), 0, 16) : 0xf3;
 #ifdef CP103_AUTO_EQ
-    g_opt.f3_51 = getenv(NBT_F3_ENV) && !strcmp(getenv(NBT_F3_ENV),"1");
+    g_opt.f3_51 = surround_f3_mode(getenv(NBT_F3_ENV));
 #endif
     g_opt.knob_invert = getenv("NBT_KNOB_INVERT") && !strcmp(getenv("NBT_KNOB_INVERT"), "1");
     g_opt.right_hand_drive = getenv("NBT_DRIVE_SIDE") && !strcmp(getenv("NBT_DRIVE_SIDE"), "right");

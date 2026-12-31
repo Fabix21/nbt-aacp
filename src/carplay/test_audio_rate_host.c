@@ -643,6 +643,77 @@ static void prompt_rate_checks(void)
 }
 
 #ifdef CP103_FC_DIAG
+#ifdef CP103_AUTO_EQ
+static void f3_isolation_check(void)
+{
+    unsigned i;
+    int ok = 1;
+    short ref[8], out[8];
+    static const short sample[8] = {0,0,3200,-1200,300,7800,-4300,100};
+    fresh(MULTI_RATE);
+    g_opt.aux_source=0xf3;
+    g_opt.f3_51=1;
+    buffered_gain=1;
+    fc_format=65;
+    memcpy(ref,sample,sizeof ref);
+    mix_buffered(ref,1,0);
+    check(ref[0]>3000 && ref[1]<-1500 && !memcmp(ref+2,sample+2,12),
+          "F3 baseline has a monitor and preserves all six slots");
+    g_opt.f3_51=2;
+    for(i=0;i<6;i++) {
+        memcpy(out,sample,sizeof out);
+        out[2+i]=0;
+        memcpy(ref,out,sizeof ref);
+        fc_format=65;
+        mix_buffered(out,1,0);
+        ok=ok && !out[0] && !out[1] && !memcmp(out+2,ref+2,12);
+    }
+    check(ok,"F3 slots test removes only monitor on clean APAC");
+    memcpy(out,sample,sizeof out);
+    fc_format=23;
+    mix_buffered(out,1,0);
+    check(out[0] && out[1],"F3 slots test retains AAC monitor");
+    g_opt.aux_source=0xfc;
+    memcpy(out,sample,sizeof out);
+    fc_format=65;
+    mix_buffered(out,1,0);
+    check(out[0] && out[1],"00FC ignores F3 test selector");
+    g_opt.aux_source=0xf3;
+    memcpy(out,sample,sizeof out);
+    fc_format=65;
+    mix_buffered(out,1,1);
+    check(out[0] && out[1] && fc_format==1,"F3 probe leaves speech alone");
+    memset(out,0,sizeof out);
+    q_push(&g_q[Q_PROMPT],500,-500);
+    g_q[Q_PROMPT].waiting=0;
+    fc_format=65;
+    mix_buffered(out,1,0);
+    check(out[0]==500 && out[1]==-500 && out[2]==500 && out[3]==-500 && fc_format==1,
+          "F3 probe passes prompts on both front pairs");
+    /* A real-time return is an explicit stereo transition. A buffered gap is not. */
+    {
+        struct fc_apac_live live={0};
+        fresh(MULTI_RATE);
+        memset(&g_main,0,sizeof g_main);
+        g_main.name="test";
+        g_main.frame_bytes=16;
+        g_main.buffers=11;
+        g_main.primed=2;
+        g_main.multich=1;
+        g_a2i.buffer=dev_buffer;
+        g_a2i.write=dev_write;
+        g_writes=0;
+        fc_output=&live;
+        live.last=(uint32_t)g_clock-10;
+        check(pump(&g_main,fill_multi)==1 && live.pcm.format==100 && !live.last,
+              "Realtime fallback clears APAC heartbeat on the first stereo write");
+        fc_output=NULL;
+    }
+    g_opt.f3_51=0;
+    fc_format=0;
+    buffered_gain=1;
+}
+#endif
 int airplay_buffered_output(int16_t *pcm, size_t frames, int *speech, unsigned *format)
 {
     (void)pcm; (void)frames; (void)speech; (void)format;
@@ -783,6 +854,9 @@ int main(void)
     prompt_rate_checks();
 #ifdef CP103_FC_DIAG
     buffered_prompt_check();
+#ifdef CP103_AUTO_EQ
+    f3_isolation_check();
+#endif
 #endif
 
     printf("%d checks, %d failed\n", g_checks, g_failed);

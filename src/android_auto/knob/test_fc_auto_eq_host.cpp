@@ -44,6 +44,11 @@ static void cycle(uint8_t slot,uint8_t channels,uint8_t sampling,Action expected
     assert(c.step(r,me,5500,false,m)==None);
 }
 static void test_f3(uint8_t slot,Action expected) {
+    assert(surround_f3_mode(surround_f3_setting("f3-slots"))==NBT_F3_SLOTS_ONLY);
+    assert(surround_f3_mode(surround_f3_setting("f3-51"))==NBT_F3_SURROUND);
+    assert(!surround_f3_mode(surround_f3_setting("f3")));
+    assert(!surround_f3_mode(surround_f3_setting("f3-slots-x")));
+    assert(!surround_f3_mode("2x") && !surround_f3_mode(NULL));
     Route r={}; Control c={}; Msg m;
     r.f3=true;
     const uint8_t entries[]={4,0,0,0, 3,1,2,0x22, 0x46,0x20,0x40,0x24,
@@ -188,6 +193,8 @@ int main() {
     assert(!rd->last);
     fc_apac_delivered(wr,66,300);
     assert(rd->last==300);
+    fc_apac_delivered(wr,0,350);
+    assert(rd->last==300); // No samples on one buffered tick is not a switch to stereo.
     fc_apac_delivered(wr,1,400);
     assert(!rd->last);
     munmap(wr,sizeof *wr); munmap(rd,sizeof *rd); shm_unlink(FC_APAC_NAME);

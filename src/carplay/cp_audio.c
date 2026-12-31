@@ -1069,6 +1069,8 @@ static void fc_lost_output(void) {
     meter.pcm.at=0;
     meter.pcm.format=0;
     memset(meter.pcm.peak,0,sizeof meter.pcm.peak);
+    memset(meter.pcm.monitor,0,sizeof meter.pcm.monitor);
+    meter.pcm.isolated=meter.isolated=0;
     surround_publish(&fc_output->seq,&fc_output->pcm,&meter.pcm,sizeof meter.pcm);
 }
 static void fc_apac_close(void)
@@ -1578,7 +1580,9 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
             if (o->primed>=2)
                 surround_block(&meter,fc_output,(uint32_t)asked,g_opt.aux_source,fc_format,size/o->frame_bytes,r);
             if (r) fc_lost_output();
-            else if (o->primed >= 2) fc_apac_delivered(fc_output,fc_format,(uint32_t)asked);
+            /* Format 0 is an empty buffered tick. Realtime PCM is a known
+             * stereo transition (mode 100), so drop the APAC heartbeat now. */
+            else if (o->primed >= 2) fc_apac_delivered(fc_output,meter.pcm.format,(uint32_t)asked);
         }
 #endif
     }
@@ -1694,10 +1698,14 @@ static double buffered_gain=1;
 static void mix_buffered(short *o,unsigned frames,int speech)
 {
     unsigned i,j;
+    int isolate=0;
     pthread_mutex_lock(&g_m);
 #ifdef CP103_AUTO_EQ
     if (g_calls || speech || g_q[Q_PROMPT].count || g_q[Q_VOICE].count)
         fc_format=1; /* interrupted, not a clean media block */
+    isolate=g_opt.aux_source==0xf3 && g_opt.f3_51==NBT_F3_SLOTS_ONLY &&
+            (fc_format==65 || fc_format==66);
+    meter.isolated=isolate;
 #endif
     for(i=0;i<frames;i++,o+=8){
         int l=0,r=0,v;
@@ -1719,8 +1727,8 @@ static void mix_buffered(short *o,unsigned frames,int speech)
             o[j]=(short)v;
         }
         /* Separate two-channel monitor. Exclude LFE. */
-        v=(int)(0.4*o[2]+0.28*(o[4]+o[5]))+l;clamp(&v);o[0]=(short)v;
-        v=(int)(0.4*o[3]+0.28*(o[4]+o[6]))+r;clamp(&v);o[1]=(short)v;
+        v=(isolate?0:(int)(0.4*o[2]+0.28*(o[4]+o[5])))+l;clamp(&v);o[0]=(short)v;
+        v=(isolate?0:(int)(0.4*o[3]+0.28*(o[4]+o[6])))+r;clamp(&v);o[1]=(short)v;
         v=o[2]+l;clamp(&v);o[2]=(short)v;
         v=o[3]+r;clamp(&v);o[3]=(short)v;
     }
@@ -1734,6 +1742,7 @@ static void fill_multi(short* o, unsigned frames)
     unsigned *format=NULL;
 #ifdef CP103_AUTO_EQ
     fc_format=0;
+    meter.isolated=0;
     if (fc_output) format=&fc_format;
 #endif
     int rendered=RATE==MULTI_RATE && frames<=4096 ? airplay_buffered_output(o,frames,&speech,format) : -1;
@@ -1975,6 +1984,8 @@ int audio_start(void)
     if (surround_eq_source(g_opt.aux_source,cp_f3_multichannel()) && !strcmp(g_main.endpoint,"input_multich_0")) {
         memset(&meter,0,sizeof meter);
         fc_output=fc_apac_map(1);
+        if (g_opt.aux_source==0xf3 && g_opt.f3_51==NBT_F3_SLOTS_ONLY)
+            say("[Surround] F3 slots 2-7 test: APAC monitor mute %s",fc_output ? "armed" : "disabled");
         say("[Surround] %04X APAC monitor %s",g_opt.aux_source,fc_output ? "ready" : "unavailable");
     }
 #endif

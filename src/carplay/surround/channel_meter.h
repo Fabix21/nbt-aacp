@@ -1,20 +1,21 @@
 #ifndef NBT_CHANNEL_METER_H
 #define NBT_CHANNEL_METER_H
 #include "apac_monitor.h"
-/* The A2I buffer is no longer ours after write. Keep six peaks, never raw samples.
+/* The A2I buffer is no longer ours after write. Keep peaks, never raw samples.
  * Published order is L R C LFE Ls Rs. A partial block can also be a pause or seek. */
 struct surround_meter {
     struct surround_pcm pcm;
-    uint32_t peak[6];
+    uint32_t peak[8];
+    unsigned isolated;
     int rendered;
 };
 static inline void surround_measure(struct surround_meter *m,const int16_t *samples,unsigned frames,unsigned fmt)
 {
-    static const unsigned slot[]={2,3,4,7,5,6};
+    static const unsigned slot[]={2,3,4,7,5,6,0,1};
     unsigned i,j;
     if(fmt==1) return;
     for(i=0;i<frames;i++,samples+=8) {
-        for(j=0;j<6;j++) {
+        for(j=0;j<8;j++) {
             int v=samples[slot[j]];
             unsigned a=(unsigned)(v<0 ? -v : v);
             if(a>m->peak[j]) m->peak[j]=a;
@@ -33,14 +34,19 @@ static inline void surround_block(struct surround_meter *m,struct fc_apac_live *
         ++s->blocks;
         if(m->rendered>=0 && (unsigned)m->rendered<frames) ++s->partial;
     }
-    if(s->format!=mode || now-s->at>=500) {
+    unsigned isolated=!failed && src==0xf3 && (mode==65 || mode==66) && m->isolated;
+    if(s->format!=mode || s->source!=src || s->isolated!=isolated || now-s->at>=500) {
         memset(s->peak,0,sizeof s->peak);
+        memset(s->monitor,0,sizeof s->monitor);
         s->at=now;
     }
+    s->isolated=isolated;
     s->format=mode;
     s->source=src;
     if(!failed && mode!=1) for(j=0;j<6;j++)
         if(m->peak[j]>s->peak[j]) s->peak[j]=m->peak[j];
+    if(!failed && mode!=1) for(j=0;j<2;j++)
+        if(m->peak[6+j]>s->monitor[j]) s->monitor[j]=m->peak[6+j];
     memset(m->peak,0,sizeof m->peak);
     surround_publish(&out->seq,&out->pcm,s,sizeof *s);
 }

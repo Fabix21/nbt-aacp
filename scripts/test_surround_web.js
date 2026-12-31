@@ -12,8 +12,35 @@ ctx.Stats_Surround({format:65,source:"00FC",blocks:123,peak:[32768,0,0,0,0,0],pl
 assert.match(elements.surroundSource.textContent,/APAC 5\.1/);
 assert.match(elements.surroundEq.textContent,/queued/);
 assert.equal(vm.runInContext("surroundMeters[0].value",ctx),60);
+ctx.Stats_Surround({format:65,source:"00F3",blocks:124,peak:[0,0,0,0,1000,0],
+    monitor:[0,0],isolated:1,playing:1,queued:1,rejected:0});
+assert.match(elements.surroundSource.textContent,/mixer/i);
+assert.match(elements.surroundMonitor.textContent,/0.*1.*muted/i);
+ctx.Stats_Surround({format:65,source:"00F3",blocks:125,peak:[0,0,0,0,1000,0],
+    monitor:[280,0],isolated:0,playing:1,queued:1,rejected:0});
+assert.match(elements.surroundMonitor.textContent,/280/);
+assert.doesNotMatch(elements.surroundMonitor.textContent,/muted/i);
 ctx.Stats_Surround(null);
+assert.equal(elements.surroundMonitor.textContent,"");
 assert.equal(vm.runInContext("surroundMeters[0].value",ctx),0);
+const audio = {source:"00F3",format:65,blocks:401,isolated:1,monitor:[0,0],peak:[0,0,0,0,822,0],
+    queued:1,amp:"0102",title:"private",nested:{secret:1}};
+ctx.Stats_AudioSample(audio,1000);
+ctx.Stats_AudioSample(null,2000);
+ctx.Stats_AudioSample({...audio,blocks:403,peak:[0,0,0,0,812,0,"private"]},3000);
+const history = ctx.Stats_AudioExport(31001);
+assert.doesNotMatch(history,/private|secret|title/);
+const capture = JSON.parse(history);
+assert.equal(capture.samples.length,2);
+assert.equal(capture.samples[0].source,null);
+assert.equal(capture.samples[1].ageMs,28001);
+assert.equal(capture.samples[1].blocks,403);
+assert.deepEqual(capture.samples[1].monitor,[0,0]);
+assert.deepEqual(capture.samples[1].peak,[0,0,0,0,812,0]);
+assert.equal(capture.samples[1].isolated,1);
+assert.equal(JSON.parse(ctx.Stats_AudioExport(34000)).samples.length,0);
+ctx.cbSocketOnMessage[0]({data:JSON.stringify({action:"stats",data:{surround:audio}})});
+assert.equal(JSON.parse(ctx.Stats_AudioExport()).samples.at(-1).blocks,401);
 const b = Buffer.from(ctx.Stats_SurroundWave());
 assert.equal(b.readUInt32LE(4),b.length-8);
 assert.equal(b.readUInt32LE(64),b.length-68);

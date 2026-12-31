@@ -17,6 +17,7 @@
 #define EQ_STATUS_NAME FC_APAC_NAME "-eq"
 struct surround_pcm {
     uint32_t at, source, format, peak[6], blocks, partial, errors;
+    uint32_t monitor[2], isolated;
 };
 struct surround_eq {
     uint32_t at, source, amp, player, playing, apac, nativeCC, queued, rejected, hdd, oe;

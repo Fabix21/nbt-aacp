@@ -262,10 +262,10 @@ int airplay_replay_test(void)
     puts("CP103 Unix anchor and 1 GHz media scale render exact PCM");
     unsigned impulses=6;
 #ifdef CP103_AUTO_EQ
-    impulses=12;
+    impulses=18;
 #endif
     for(i=0;i<impulses;i++){
-        g_opt.f3_51=i>=6;
+        g_opt.f3_51=i/6;
         VERIFY(transact(s,"FLUSHBUFFERED","/",bp_dict(),&reply)==200);
         replay_inject_channel(s->buffered,i%6);
         s->test_mono_us=1100000+i*30000;
@@ -278,6 +278,7 @@ int airplay_replay_test(void)
     }
 #ifdef CP103_AUTO_EQ
     puts("CP103 F3 opt-in negotiated and isolated PCM 6/6 OK");
+    puts("CP103 F3 slots 2-7 identical to 00FC, monitor muted 6/6 OK");
     g_opt.f3_51=0;
     g_opt.aux_source=0xfc;
 #endif

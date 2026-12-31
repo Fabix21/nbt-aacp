@@ -21,6 +21,7 @@ int main() {
     using surround_stats::json;
     std::string s=json(1050);
     assert(s.find("\"peak\":[32768,1,42,88,66,77]")!=std::string::npos);
+    assert(s.find("\"monitor\":[100,101]")!=std::string::npos);
     assert(s.find("\"amp\":\"0102\"")!=std::string::npos);
     assert(s.find("\"queued\":1")!=std::string::npos);
     assert(s.find("\"hdd\":\"2045\",\"oe\":\"1046\"")!=std::string::npos);
@@ -29,14 +30,27 @@ int main() {
     surround_measure(&m,block,256,1);
     surround_block(&m,wr,1100,0xfc,1,256,0);
     assert(json(1100).find("\"peak\":[0,0,0,0,0,0]")!=std::string::npos);
+    assert(json(1100).find("\"monitor\":[0,0]")!=std::string::npos);
     assert(json(1100).find("\"partial\":1")!=std::string::npos);
+    // Error counters survive a dropped block, monitor peaks do not.
     surround_block(&m,wr,1200,0xf3,65,256,1);
     assert(json(1200).find("\"errors\":1")!=std::string::npos);
+    assert(json(1200).find("\"monitor\":[0,0]")!=std::string::npos);
     assert(json(1200).find("\"queued\":0")!=std::string::npos);
     ++wr->seq; ++status->seq;
     assert(json(1200)=="null");
     ++wr->seq; ++status->seq;
     m.rendered=256;
+    m.isolated=1;
+    block[0]=block[1]=0;
+    surround_measure(&m,block,256,65);
+    surround_block(&m,wr,1250,0xf3,65,256,0);
+    assert(json(1250).find("\"monitor\":[0,0],\"isolated\":1")!=std::string::npos);
+    block[0]=123;
+    surround_measure(&m,block,256,65);
+    surround_block(&m,wr,1260,0xfc,65,256,0);
+    assert(json(1260).find("\"monitor\":[123,0],\"isolated\":0")!=std::string::npos);
+    m.isolated=0;
     const unsigned count=620157; // one hour of 256-frame output blocks at 44100
     clock_t start=clock();
     for(unsigned i=0;i<count;i++) {
@@ -44,7 +58,7 @@ int main() {
         surround_measure(&m,block,256,65);
         surround_block(&m,wr,1300+i*6,0xfc,65,256,0);
     }
-    assert(wr->pcm.blocks==count+2 && wr->pcm.errors==1);
+    assert(wr->pcm.blocks==count+4 && wr->pcm.errors==1);
     printf("Meter %u blocks, %.3f us/block on host\n",count,
            1000000.0*(clock()-start)/CLOCKS_PER_SEC/count);
     munmap(wr,sizeof *wr); munmap(status,sizeof *status);

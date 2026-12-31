@@ -46,9 +46,11 @@ def verify(payload, automatic):
         require('nbt_carplay', name, b'NBT_F3_51',
                 f'revision={revision()} layout=auto-c2a'.encode())
         require('nbt_knob', name, b'NBT_F3_51', b'C2A %s', b'[Surround]')
-        require('native_service', b'f3-51', b'NBT_F3_51')
-        require('libNbtAndroidAutoMain.so', b'f3-51', b'F3 (5.1 test)')
-        require('nbt_remote', name, b'Stats_SurroundWave', b'surroundPeaks', b'NBTPACK1')
+        require('nbt_carplay', b'F3 slots 2-7 test')
+        require('native_service', b'f3-51', b'f3-slots', b'NBT_F3_51')
+        require('libNbtAndroidAutoMain.so', b'f3-51', b'F3 (5.1 test)', b'f3-slots', b'F3 (test slots 2-7)')
+        require('nbt_remote', name, b'Stats_SurroundWave', b'surroundPeaks', b'surroundMonitor',
+                b'Stats_AudioExport', b'surroundSave', b'NBTPACK1')
     print(f"Verified {manifest['version']}, {len(files)} items, auto C2A check={automatic}")
 
 

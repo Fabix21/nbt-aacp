@@ -1270,7 +1270,7 @@ static unsigned audio_source(void)
         fclose(f);
     }
     b[strcspn(b, "\r\n")] = 0;
-    setenv(NBT_F3_ENV, !strcmp(b, NBT_F3_OPTION) ? "1" : "0", 1);
+    setenv(NBT_F3_ENV, surround_f3_setting(b), 1);
     if (!strncmp(b, "f6", 2) || !strncmp(b, "F6", 2)) return 0xF6;
     if (!strncmp(b, "0123", 4)) return 0x123;
     if (!strncmp(b, "0122", 4)) return 0x122;
@@ -1702,7 +1702,9 @@ int main(int argc, char** argv)
         setenv("NBT_AUX_OPENS_AA", (f6 || usb_source || mc_source || dvd_source) ? "0" : "1", 0);
         printf("[native] audio source %04X: %s (package file audio-source%s)\n", audio_source_id,
                getenv("NBT_AA_MEDIA_OUT"), f6 ? " f6" : usb_source ? " USB" : mc_source ? " Music Collection" :
-               dvd_source ? " DVD" : getenv(NBT_F3_ENV) && *getenv(NBT_F3_ENV)=='1' ? " F3 5.1 test" : ": none, the default");
+               dvd_source ? " DVD" :
+               surround_f3_mode(getenv(NBT_F3_ENV))==NBT_F3_SLOTS_ONLY ? " F3 slots 2-7 test" :
+               surround_f3_mode(getenv(NBT_F3_ENV)) ? " F3 5.1 test" : ": none, the default");
     } else {
         setenv("NBT_SDR_DROP", "2,4,9", 1);
         unsetenv("NBT_AA_MEDIA_OUT");

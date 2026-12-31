@@ -86,6 +86,7 @@ cbSocketOnOpen.push((event) => { if (stats_active) Stats_Ask(); });
 cbSocketOnMessage.push((event) => {
     if (typeof event.data != "string" || !event.data.startsWith('{"action":"stats"')) return;
     stats_last = JSON.parse(event.data).data;
+    Stats_AudioSample(stats_last.surround);
     Stats_Surround(stats_last.surround);
     if (stats_last.total >= 0) stats_history.push(stats_last.total);
     if (stats_last.all) stats_memory.push(100 - 100 * stats_last.free / stats_last.all);
@@ -117,13 +118,50 @@ function Stats_SurroundWave() {
     });
     return wave;
 }
-document.getElementById("surroundWav").addEventListener("click", () => {
-    const url = URL.createObjectURL(new Blob([Stats_SurroundWave()], {type:"audio/wav"}));
+function Stats_SaveFile(name, data, type) {
+    const url = URL.createObjectURL(new Blob([data], {type}));
     const a = document.createElement("a");
     a.href = url;
-    a.download = "NBT-5.1-L-R-C-LFE-Ls-Rs.wav";
+    a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+document.getElementById("surroundWav").addEventListener("click", () => {
+    Stats_SaveFile("NBT-5.1-L-R-C-LFE-Ls-Rs.wav", Stats_SurroundWave(), "audio/wav");
+});
+// Keep only numeric audio telemetry from received samples, never a full stats message.
+const surroundHistory = [];
+const surroundSave = document.getElementById("surroundSave");
+function Stats_AudioTrim(now) {
+    while (surroundHistory.length && (now - surroundHistory[0].at > 30000 || now < surroundHistory[0].at))
+        surroundHistory.shift();
+}
+function Stats_AudioSample(d, now = Date.now()) {
+    Stats_AudioTrim(now);
+    const row = {at:now, source:null};
+    if (d && ["00F3","00FC"].includes(d.source)) {
+        row.source = d.source;
+        const number = n => Number.isInteger(n) ? n : null;
+        for (const key of ["format","blocks","partial","errors","playing","apac","nativeCC","queued","rejected","isolated"])
+            row[key] = number(d[key]);
+        for (const key of ["amp","player","hdd","oe"])
+            row[key] = typeof d[key] === "string" && /^[0-9A-F]{4}$/.test(d[key]) ? d[key] : null;
+        row.peak = Array.isArray(d.peak) ? d.peak.slice(0,6).map(number) : null;
+        row.monitor = Array.isArray(d.monitor) ? d.monitor.slice(0,2).map(number) : null;
+    }
+    surroundHistory.push(row);
+    if (surroundHistory.length > 150) surroundHistory.shift();
+    surroundSave.disabled = !surroundHistory.some(s => s.source);
+}
+function Stats_AudioExport(now = Date.now()) {
+    Stats_AudioTrim(now);
+    return JSON.stringify({schema:1, channels:["L","R","C","LFE","Ls","Rs"], monitorSlots:[0,1],
+        samples:surroundHistory.map(({at,...row}) => ({ageMs:now-at,...row}))});
+}
+surroundSave.addEventListener("click", () => {
+    const json = Stats_AudioExport();
+    if (!surroundHistory.some(s => s.source)) { surroundSave.disabled = true; return; }
+    Stats_SaveFile("NBT-audio-" + Date.now() + ".json", json, "application/json");
 });
 const surroundMeters = ["Left", "Right", "Center", "LFE", "Left surround", "Right surround"].map((name) => {
     const cell = document.createElement("label"), bar = document.createElement("progress");
@@ -138,11 +176,16 @@ const surroundMeters = ["Left", "Right", "Center", "LFE", "Left surround", "Righ
 function Stats_Surround(d) {
     const fmt = {0:"No buffered PCM",1:"Interrupted",23:"AAC 2.0",65:"APAC 5.1",66:"APAC 5.1.2 folded to 5.1",100:"Realtime stereo"};
     const input = d && [23,65,66].includes(d.format) ? " · 48 kHz" : "";
-    const output = d && d.blocks ? " → 44.1 kHz · 8 slots" : "";
+    const output = d && d.blocks ? " → 44.1 kHz · 8 mixer slots" : "";
     document.getElementById("surroundSource").textContent = d
         ? d.source + " · " + (fmt[d.format] || "Unknown") + input + output
         : "Waiting for 00FC or F3 (5.1 test)";
     const address = value => !value || value === "0000" ? "—" : value;
+    const monitor = d && d.blocks && d.monitor && d.format && d.format !== 1;
+    document.getElementById("surroundMonitor").textContent = monitor
+        ? "Slots 0–1 · " + (d.isolated && !d.monitor[0] && !d.monitor[1] ? "muted · " : "")
+            + "PCM peaks " + d.monitor[0] + " / " + d.monitor[1]
+        : "";
     const state = !d || !d.playing ? "Inactive" : d.queued ? "5.1 report queued"
         : d.nativeCC === 13 ? "BMW reports 5.1" : d.nativeCC === 2 ? "BMW reports stereo" : "Waiting for player";
     document.getElementById("surroundEq").textContent = d
