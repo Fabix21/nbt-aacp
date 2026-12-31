@@ -102,7 +102,7 @@
 //              NBT_KNOB_INVERT=1, NBT_KEY_<MENU|BACK|OPTIONS|COM|MEDIA|NAV|MAP>=keycode (0 = keep for iDrive)
 #include "most/client.hpp"
 #ifdef CP103_AUTO_EQ
-#include "fc_auto_eq.hpp"
+#include "../../carplay/surround/most_layout.hpp"
 #endif
 #include "kombi_list.hpp"
 #include "cluster_scene.hpp"
@@ -1733,7 +1733,7 @@ int g_mapView = -1;       // its last status; -1: none, older software gives non
 bool g_mapAsk = true, g_mapLate = false;   // late: our 2 came after iDrive's 1, so a map on screen is frozen
 void onScrInfo(uint32_t id, const uint8_t* p, uint32_t len, void*) {
 #ifdef CP103_AUTO_EQ
-    if ((g_auxSource==0xfc || fc143::route.f3) && id==nbt::most::kAttrRegistry) fc143::info(p,len);
+    if (surround_eq_source(g_auxSource,surround::route.f3) && id==nbt::most::kAttrRegistry) surround::info(p,len);
 #endif
     if (id != 0xC0000001u || len < 4) return;
     const uint32_t n = nbt::most::rdLe32(p);
@@ -2766,11 +2766,6 @@ bool isMainSource(unsigned id) {
     return false;
 }
 int g_prevMain = -1;            // the last real main source (for "AUX chosen", which must look past an empty table)
-#ifdef CP103_LAYOUT_TRIAL
-// The regular source file deliberately ignores mute and interrupt transitions.
-static const char kFcPlaying[] = "/fs/ram3/nbt-aa-fc-playing";
-static bool g_fcTrialMonitor;
-#endif
 
 void onSource(const nbt::most::View& m, void*) {
     if (m.fkt != 0xC03 || m.len < 2) return;
@@ -2804,21 +2799,6 @@ void onSource(const nbt::most::View& m, void*) {
         memcpy(noCall, m.data, noCallLen);
     }
     g_telForeign = foreign;
-#ifdef CP103_LAYOUT_TRIAL
-    if (g_fcTrialMonitor) {
-        static bool marked = false;
-        const bool allow = m.len == 5 && s == 0xfc && aux == 0;
-        if (allow && !marked) {
-            if (FILE* f = fopen(kFcPlaying, "w")) {
-                fprintf(f, "%d\n", (int)getpid());
-                marked = fclose(f) == 0;
-            }
-        } else if (!allow && marked) {
-            unlink(kFcPlaying);
-            marked = false;
-        }
-    }
-#endif
     g_telRing.inTable = ring093;
     g_telCall.inTable = call090;
     static uint8_t lastTable[24];
@@ -4674,7 +4654,7 @@ unsigned g_motionNew = 0;   // kinds heard for the first time, for the main loop
 
 void onMotionTap(const nbt::most::View& m, nbt::most::MsgClass c, void*) {
 #ifdef CP103_AUTO_EQ
-    if (g_auxSource==0xfc || fc143::route.f3) fc143::tap(m,c);
+    if surround_eq_source(g_auxSource,surround::route.f3) surround::tap(m,c);
     if (!g_motionOn) return;
 #endif
     if (m.fblock != 0x05 || m.inst != 0x00 || m.op != nbt::most::kOpStatus ||
@@ -4867,10 +4847,6 @@ int main(int argc, char** argv) {
     }
     if (!trace) {
         unlink(kSourceFile);
-#ifdef CP103_LAYOUT_TRIAL
-        unlink(kFcPlaying);
-        g_fcTrialMonitor = g_auxSource == 0xfc;
-#endif
         unlink(kOutWant);
         if (FILE* f = fopen(kAuxSourceFile, "w")) { fprintf(f, "%04x\n", g_auxSource); fclose(f); }
         unlink("/fs/ram3/nbt-aa-call");
@@ -4879,8 +4855,8 @@ int main(int argc, char** argv) {
     if (const char* v = getenv("NBT_CAR_GPS")) g_motionOn = !trace && !strcmp(v, "1");
     bool needTap=g_motionOn;
 #ifdef CP103_AUTO_EQ
-    fc143::route.f3=g_auxSource==0xf3 && getenv("NBT_F3_51") && !strcmp(getenv("NBT_F3_51"),"1");
-    const bool autoEq=!trace && sends.empty() && (g_auxSource==0xfc || fc143::route.f3);
+    surround::route.f3=g_auxSource==0xf3 && getenv(NBT_F3_ENV) && !strcmp(getenv(NBT_F3_ENV),"1");
+    const bool autoEq=!trace && sends.empty() && surround_eq_source(g_auxSource,surround::route.f3);
     needTap=needTap || autoEq;
 #endif
     if (needTap && !most.setTap(&onMotionTap, NULL)) {
@@ -4997,7 +4973,7 @@ int main(int argc, char** argv) {
                 bool media=sessionRunning() && carPlaySession() && flagHas(kOutOpen) &&
                     !flagHas(kSiriMicWant) && !flagHas(kPhoneCall) && !flagHas(kPromptReq) &&
                     !flagHas("/fs/ram3/nbt-aa-call") && !flagHas("/fs/ram3/nbt-cp-tel-want");
-                fc143::poll(most,(uint32_t)tick,media);
+                surround::poll(most,(uint32_t)tick,media);
             }
         }
 #endif
@@ -5014,10 +4990,7 @@ int main(int argc, char** argv) {
     }
     if (!trace) unlink(kOutWant);
 #ifdef CP103_AUTO_EQ
-    if (autoEq) fc143::poll(most,(uint32_t)nowMs(),false);
-#endif
-#ifdef CP103_LAYOUT_TRIAL
-    if (g_fcTrialMonitor) unlink(kFcPlaying);
+    if (autoEq) surround::poll(most,(uint32_t)nowMs(),false);
 #endif
     if (g_promptBuilt) { connectionCmd(most, 0x054, g_promptConn); unlink(kPromptReady); usleep(200000); }
     if (subscribed) { sourceNotification(most, false); usleep(200000); }

@@ -9,7 +9,7 @@ build_qnx.use_toolchain()
 compiler=build_qnx.tool('qcc')
 inc=[cp,cp/'lwip_port',work/'lwip/src/include',work/'monocypher/src',work/'monocypher/src/optional',
      work/'opus/include',work/'faad2/include',work/'mbedtls-3.6.7/include']
-eq_flags=['-DCP103_AUTO_EQ'] if os.environ.get('NBT_FC_AUTO_EQ')=='1' else []
+eq_flags=['-DCP103_AUTO_EQ']
 obj=out/'nbt_carplay_offline.o'
 run(compiler,*build_qnx.CC,'-O2','-Wall','-Wextra','-Wc,-std=gnu99','-DCP103_OFFLINE',*eq_flags,'-Wc,-ffunction-sections',
     *['-I'+i.as_posix() for i in inc],'-c',cp/'nbt_carplay.c','-o',obj,cwd=out)
@@ -25,8 +25,7 @@ for p in (work/'src/carplay').glob('*.c'):
     if p.name not in ('nbt_carplay.c','cp_airplay.c','cp_audio.c') and (cp/p.name).read_bytes()!=p.read_bytes():
         raise ValueError('stale object for '+p.name)
 mix=out/'audio103.o'
-layout='-DCP103_AUTO_EQ' if os.environ.get('NBT_FC_AUTO_EQ')=='1' else '-DCP103_LAYOUT_TRIAL'
-run(compiler,*build_qnx.CC,'-O2','-Wc,-std=gnu99','-DCP103_OFFLINE',layout,'-Wc,-ffunction-sections',
+run(compiler,*build_qnx.CC,'-O2','-Wc,-std=gnu99','-DCP103_OFFLINE',*eq_flags,'-Wc,-ffunction-sections',
     *['-I'+i.as_posix() for i in inc],'-c',cp/'cp_audio.c','-o',mix,cwd=out)
 extra.append(mix)
 def airplay(fixture):

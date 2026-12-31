@@ -6,6 +6,7 @@
 #ifndef NBT_SETTINGS_HPP
 #define NBT_SETTINGS_HPP
 
+#include "../carplay/surround/audio_profiles.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -171,7 +172,7 @@ const char* const kSchemeAbout[]={"Suggests dark mode when the headlights are on
                                   "Suggests dark mode at all times"};
 const char* const kAudioSourceValues[]={"f3","f6","0123","0122","00FC","0027"
 #ifdef CP103_AUTO_EQ
-    ,"f3-51"
+    ,NBT_F3_OPTION
 #endif
 };
 const char* const kAudioSourceShown[]={"Automatic","Legacy","USB (0123)","USB2 (0122)","Music Collection (00FC)","DVD (0027)"

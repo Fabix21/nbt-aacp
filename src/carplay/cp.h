@@ -83,6 +83,7 @@ struct cp_options {
     int rounded;                       /* "Prefer rounded corners" (carplay.rounded in the package): else square ones */
     int mini;                          /* "Enable MINI screen" (mini-screen): view area 1200 wide, 40 px in */
 };
+#include "surround/audio_profiles.h"
 extern struct cp_options g_opt;
 static inline int cp_f3_multichannel(void) {
 #ifdef CP103_AUTO_EQ

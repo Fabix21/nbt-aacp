@@ -1,27 +1,27 @@
 // F32 local experiment. Report the format of our own stream, never impersonate a BMW client.
 // C2A is a property with Get/Status/Error, not a writable channel control.
-#ifndef FC_AUTO_EQ_HPP
-#define FC_AUTO_EQ_HPP
+#ifndef NBT_MOST_LAYOUT_HPP
+#define NBT_MOST_LAYOUT_HPP
 #include "most/client.hpp"
-#include "../../carplay/fc_apac_live.h"
+#include "apac_monitor.h"
 #include <stdio.h>
-#ifndef FC143_TEST
-#include "log_stamp.hpp"
+#ifndef SURROUND_TEST
+#include "../../android_auto/knob/log_stamp.hpp"
 #endif
-namespace fc143 {
+namespace surround {
 using namespace nbt::most;
 
 struct Route {
     unsigned amp, player, generation;
     bool playing, f3;
     unsigned source() const { return f3 ? 0xf3 : 0xfc; }
-    unsigned instance() const { return f3 ? 0x50 : 0x40; }
+    unsigned instance() const { return surround_instance(source()); }
     uint8_t bytes[8];
-    unsigned updates, recipient;
+    unsigned updates, recipient, ampUpdates;
     uint32_t when;
     void change(unsigned a,unsigned h,bool active) {
         if (amp==a && player==h && playing==active) return;
-        amp=a; player=h; playing=active; ++generation; updates=0;
+        amp=a; player=h; playing=active; ++generation; updates=ampUpdates=0;
     }
     void registry(const uint8_t *p,uint32_t len) {
         unsigned a=0,h=0;
@@ -51,6 +51,7 @@ struct Route {
             recipient=v.dst;
             when=v.rxMs;
             ++updates;
+            if (v.dst==amp) ++ampUpdates;
         }
     }
 };
@@ -61,6 +62,30 @@ struct Control {
     bool requested, sent, done, tracking;
     uint32_t started, asked;
     uint8_t base[8];
+    unsigned owner, failures, lost;
+    bool restoring;
+    uint32_t retryAt;
+    // A queued status is still not an acknowledgement from the amplifier.
+    // Retry a rejected report via a fresh Get. Restore only on the same route.
+    void queued(Action act,bool ok,uint32_t now) {
+        if (act!=Restore && act!=Report) return;
+        if (!ok) {
+            ++lost;
+            retryAt=now;
+            if (++failures>=3) {
+                sent=restoring=false;
+                done=true;
+            } else if (act==Report) {
+                done=requested=false;
+                gets=0;
+            }
+            return;
+        }
+        failures=0;
+        sent=(act==Report);
+        restoring=false;
+        done=sent;
+    }
     Action step(const Route& r,unsigned local,uint32_t now,bool apac,Msg& m) {
         if (generation!=r.generation || device!=local) {
             *this=Control();
@@ -70,26 +95,30 @@ struct Control {
         if (!local || !r.playing || !r.amp || !r.player || local==r.player || local==r.amp) return None;
         m.src=local; m.txType=0; m.varTag=1; m.varVal=0; m.hdrTag=0xffff;
         m.fblock=0x24; m.inst=r.instance(); m.fkt=0xc2a; m.data.clear();
-        // Let any later, native notification to the amp take precedence.
-        if (sent && r.updates!=seen && r.recipient==r.amp) {
-            sent=false;
+        // A subsequent BMW report takes precedence, even if another reply followed it.
+        if (sent && r.ampUpdates!=owner) {
+            sent=restoring=false;
             done=true;
         }
         if (!apac) {
-            bool restore=sent;
-            tracking=sent=done=requested=false;
+            tracking=requested=false;
             gets=0;
-            if (!restore) return None;
+            if (!sent) { failures=0; done=false; return None; }
+            if (restoring && now-retryAt<250) return None;
+            restoring=true;
+            retryAt=now;
             m.dst=r.amp; m.opType=kOpStatus; m.data.assign(base,base+8);
             return Restore;
         }
-        if (done) return None;
+        if (restoring) { restoring=false; failures=0; }
+        if (done || sent || (failures && now-retryAt<250)) return None;
         if (!tracking) { tracking=true; started=now; return None; }
         if (now-started<350) return None;
         if (requested && r.updates!=seen && (r.recipient==local || r.recipient==r.amp) &&
             now-r.when<=900 && uint32_t(r.when-asked)<1000) {
             done=true;
             seen=r.updates;
+            owner=r.ampUpdates;
             memcpy(base,r.bytes,8);
             if (base[3]==0x0d) return Native;
             // BMW's Reset and SendEQ uses SrcNr 0 and unknown sampling frequency.
@@ -112,7 +141,7 @@ struct Control {
     }
 };
 
-#ifndef FC143_TEST
+#ifndef SURROUND_TEST
 static pthread_mutex_t mx=PTHREAD_MUTEX_INITIALIZER;
 static Route route;
 static Control ctl;
@@ -125,11 +154,11 @@ static void tap(const View& v,MsgClass cls) {
     if (v.fblock!=3 && v.fblock!=0x24) return;
     if (v.fblock==0x24 && v.inst==route.instance() && v.fkt==0xc2a &&
         (cls==kTxStatus || v.op==kOpError))
-        stamped("[FC143] C2A %04X->%04X txs=%d var=%u err=%d\n",v.src,v.dst,
+        stamped("[Surround] C2A %04X->%04X txs=%d var=%u err=%d\n",v.src,v.dst,
                int(cls==kTxStatus),v.varVal,v.op==kOpError && v.len ? int(v.data[0]) : -1);
     if (v.fblock==0x24 && v.inst==route.instance() && v.fkt==1 && v.op==kOpSet &&
         cls==kNormal && v.len==5 && v.data[3]==12 && v.data[4]==42)
-        stamped("[FC143] C2A subscription ctrl=%u listener=%02X%02X owner=%04X\n",
+        stamped("[Surround] C2A subscription ctrl=%u listener=%02X%02X owner=%04X\n",
                 v.data[0],v.data[1],v.data[2],v.dst);
     pthread_mutex_lock(&mx);
     route.receive(v,cls);
@@ -158,30 +187,29 @@ static void poll(Client& client,uint32_t now,bool media) {
     bool active=fresh(now,media && self && r.playing);
     static int prev=-1;
     if (ctl.generation!=r.generation || prev!=int(active)) {
-        stamped("[FC143] source=%04X active=%d apac=%d amp22/02=%04X player24/%02X=%04X me=%04X\n",
+        stamped("[Surround] source=%04X active=%d apac=%d amp22/02=%04X player24/%02X=%04X me=%04X\n",
                r.source(),r.playing,active,r.amp,r.instance(),r.player,self);
         prev=int(active);
     }
     Msg m;
     Action act=ctl.step(r,self,now,active,m);
     if (act==None) return;
-    if (act==Missing) { stamped("[FC143] no fresh player C2A status, skip\n"); return; }
+    if (act==Missing) { stamped("[Surround] no fresh player C2A status, skip\n"); return; }
     if (act==Report || act==Native || act==Unknown)
-        stamped("[FC143] BMW C2A=%02X %02X %02X %02X %02X %02X %02X %02X\n",
+        stamped("[Surround] BMW C2A=%02X %02X %02X %02X %02X %02X %02X %02X\n",
                 r.bytes[0],r.bytes[1],r.bytes[2],r.bytes[3],r.bytes[4],r.bytes[5],r.bytes[6],r.bytes[7]);
     if (act==Native || act==Unknown) {
-        stamped("[FC143] native slot=%u channels=%02X %s\n",r.bytes[0],r.bytes[3],
+        stamped("[Surround] native slot=%u channels=%02X %s\n",r.bytes[0],r.bytes[3],
                act==Native ? "already 5.1" : "unsupported template");
         return;
     }
     pthread_mutex_lock(&mx);
     bool valid=route.generation==r.generation && route.updates==r.updates;
     pthread_mutex_unlock(&mx);
-    if (!valid || client.state()!=kUp || client.deviceId()!=self) return;
-    bool ok=client.send(m);
-    if (act==Report) ctl.sent=ok;
-    if (act==Get) stamped("[FC143] C2A get attempt=%u queued=%d\n",ctl.gets,ok);
-    else stamped("[FC143] C2A %s dst=%04X slot=%u channels=%02X queued=%d (not confirmation)\n",
+    bool ok=valid && client.state()==kUp && client.deviceId()==self && client.send(m);
+    ctl.queued(act,ok,now);
+    if (act==Get) stamped("[Surround] C2A get attempt=%u queued=%d\n",ctl.gets,ok);
+    else stamped("[Surround] C2A %s dst=%04X slot=%u channels=%02X queued=%d (not confirmation)\n",
                 act==Report ? "report" : "restore",m.dst,m.data[0],m.data[3],ok);
 }
 #endif

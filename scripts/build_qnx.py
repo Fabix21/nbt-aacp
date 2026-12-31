@@ -585,12 +585,8 @@ def compile_all(b, work, out, hmi_libs):
     b.must_all([(b.cxx("-Iref", "-c", source, "-o", obj), knob)
                 for source, obj in zip(("ref/dsi_client.cpp", "ref/most/client.cpp"), ref)])
     gv_builtin(knob / "gv_builtin.h")
-    layout_flags = ["-DCP103_LAYOUT_TRIAL"] if os.environ.get("NBT_FC_LAYOUT_TRIAL") == "1" else []
-    if os.environ.get("NBT_FC_AUTO_EQ") == "1":
-        if layout_flags:
-            raise SystemExit("Choose either automatic EQ or the manual register trial")
-        layout_flags = ["-DCP103_AUTO_EQ"]
-    b.must_all([(b.cxx("-Iref", *layout_flags, "nbt_knob.cpp", *ref, "ref/car/ccs_input.cpp", "-o", o("nbt_knob")), knob),
+    eq_flags = ["-DCP103_AUTO_EQ"] if os.environ.get("NBT_FC_AUTO_EQ") == "1" else []
+    b.must_all([(b.cxx("-Iref", *eq_flags, "nbt_knob.cpp", *ref, "ref/car/ccs_input.cpp", "-o", o("nbt_knob")), knob),
                 (b.cxx("-Iref", "nbt_hwvideo.cpp", *ref, "-o", o("nbt_hwvideo")), knob),
                 (b.cxx("-Iref", "-DGV_BUILTIN", "nbt_cluster.cpp", *ref, "-o", o("nbt_cluster"), "-lm"), knob),
                 (b.cxx("-Iref", "nbt_key.cpp", *ref, "-o", o("nbt_key")), knob)])
@@ -625,7 +621,7 @@ def compile_all(b, work, out, hmi_libs):
 
     b.section("HMI plugin: the real plugin libNbtAndroidAutoMain.so (in a slot) and its loader libNbtAndroidAuto.so")
     b.must([b.qcc, "-V4.4.2,gcc_ntox86_cpp-ne", "-O2", "-Wall", "-Wextra", "-shared", "-fPIC", "-fno-exceptions",
-            "-fno-rtti", "-Wl,-z,defs", *(["-DCP103_AUTO_EQ"] if os.environ.get("NBT_FC_AUTO_EQ") == "1" else []),
+            "-fno-rtti", "-Wl,-z,defs", *eq_flags,
             "aa_entry_plugin.cpp", "-o", o("libNbtAndroidAutoMain.so"),
             "-L" + hmi_libs.as_posix(), "-lAppFramework.A", "-lCoreFramework.A"], w / "src/idrive")
     # the loader (src/idrive/aa_loader.c): no library at all, no start files; its few functions come from the libc

@@ -9,9 +9,7 @@ os.environ.setdefault('NBT_QNX650','E:/QNX650')
 import build_qnx as sdk
 sdk.use_toolchain()
 compiler=sdk.tool('qcc')
-layout_flags=['-DCP103_LAYOUT_TRIAL'] if os.environ.get('NBT_FC_LAYOUT_TRIAL')=='1' else []
 auto_eq=os.environ.get('NBT_FC_AUTO_EQ')=='1'
-if auto_eq and layout_flags: raise SystemExit('Choose either automatic EQ or the manual register trial')
 eq_flags=['-DCP103_AUTO_EQ'] if auto_eq else []
 dest=(here.parent/'fc-diag') if len(sys.argv)==1 else Path(sys.argv[1]).resolve()
 dest.mkdir(exist_ok=True)
@@ -23,7 +21,7 @@ def app(name):
     src=cp/(name+'.c') if name!='sys_arch' else cp/'lwip_port/sys_arch.c'
     obj=folder/('cp-'+src.stem+'.o')
     alt=['-DCP_ALT','-I'+(work/'ffmpeg-lib/include').as_posix(),'-I'+(work/'ffmpeg').as_posix()] if name=='cp_alt' else []
-    run(compiler,*sdk.CC,'-O2','-Wc,-std=gnu99','-DCP103_FC_DIAG',*layout_flags,*eq_flags,*alt,
+    run(compiler,*sdk.CC,'-O2','-Wc,-std=gnu99','-DCP103_FC_DIAG',*eq_flags,*alt,
         *['-I'+i.as_posix() for i in inc],'-c',src,'-o',obj,cwd=folder)
     return obj
 assert (cp/'lwip_port/lwipopts.h').read_bytes()==(work/'src/carplay/lwip_port/lwipopts.h').read_bytes()
@@ -47,9 +45,9 @@ data=target.read_bytes()
 assert data[:5]==b'\x7fELF\x01' and data[18:20]==b'\x03\x00' and b'[CP103] build=FC1' in data
 assert b'--cp103-replay' not in data and b'[CP103] pcm index=' in data
 for marker in (b'--fc-layout-test', b'--fc-layout-refresh', b'/dev/sysregs/AUDIO_CHANNEL_0'):
-    assert (marker in data)==bool(layout_flags),marker
+    assert marker not in data,marker
 digest=hashlib.sha256(data).hexdigest()
-assert (b'revision=0143 layout=auto-c2a' in data)==auto_eq
-assert (b'/nbt-fc143-apac' in data)==auto_eq
+assert (b'layout=auto-c2a' in data)==auto_eq
+assert (b'/nbt-surround-apac' in data)==auto_eq
 (dest/'SHA256.txt').write_text(digest+'  nbt_carplay\n')
 print(target,len(data),digest)

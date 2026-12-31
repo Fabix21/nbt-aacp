@@ -2,14 +2,15 @@
 #ifndef FC_APAC_LIVE_H
 #define FC_APAC_LIVE_H
 #include <stdint.h>
+#include "audio_profiles.h"
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
 #ifdef CP103_OFFLINE
-#define FC_APAC_NAME "/nbt-fc143-apac-replay"
+#define FC_APAC_NAME "/nbt-surround-apac-replay"
 #else
-#define FC_APAC_NAME "/nbt-fc143-apac"
+#define FC_APAC_NAME "/nbt-surround-apac"
 #endif
 struct fc_apac_live { volatile uint32_t last; };
 static struct fc_apac_live *fc_apac_map(int create)

@@ -79,7 +79,6 @@ extern short reference_lr[5644][2];
 int replay_a2i_block(unsigned k)
 {
     unsigned i,j;
-#ifdef CP103_AUTO_EQ
     static struct fc_apac_live *controller;
     if(!k) {
         A2CHECK(mock_begin(0xfc,0));
@@ -90,23 +89,6 @@ int replay_a2i_block(unsigned k)
     A2CHECK(mock_pump()==1 && !mock.bad);
     if(k<2) A2CHECK(!controller->last);
     if(k==2) A2CHECK(fc_apac_fresh((uint32_t)ms_now(),controller->last));
-#else
-    static struct fc_live *controller;
-    if(!k) {
-        A2CHECK(mock_begin(0xfc,0));
-        fc_output=fc_map(1);
-        controller=fc_map(0);
-        A2CHECK(fc_output && controller && controller->pid==(unsigned)getpid());
-        A2CHECK(!atomic_set_value((volatile unsigned *)&controller->busy,1));
-        A2CHECK(atomic_set_value((volatile unsigned *)&fc_output->busy,1)==1);
-    }
-    mock.expect_stereo=k==3;
-    if(k==3) controller->stereo_until=fc_now()+200;
-    if(k==4) controller->stereo_until=0;
-    A2CHECK(mock_pump()==1 && !mock.bad);
-    if(k==2) A2CHECK(controller->format==65 && controller->blocks==1);
-    if(k==4) A2CHECK(controller->stereo_writes==1 && controller->return_writes==1);
-#endif
     A2CHECK(mock.starts==(k>=1));
     for(i=0;i<256;i++){
         unsigned ix=k*256+i;
@@ -123,19 +105,10 @@ int replay_a2i_block(unsigned k)
     if(k==22){
         A2CHECK(mock.writes==23 && mock.notifications==13);
         out_close(&g_main);
-#ifdef CP103_AUTO_EQ
         A2CHECK(!controller->last);
         munmap(controller,sizeof *controller);
         fc_apac_close();
-        puts("CP103 FC143 APAC monitor and close OK");
-#else
-        A2CHECK(controller->generation==1 && controller->format==0);
-        munmap(controller,sizeof *controller);
-        munmap(fc_output,sizeof *fc_output);
-        fc_output=NULL;
-        shm_unlink(FC_SHM);
-        puts("CP103 FC141 mapped APAC output, A2I flags and close OK");
-#endif
+        puts("CP103 surround APAC monitor and close OK");
         A2CHECK(mock.closed==1);
         puts("CP103 A2I 23 x 4096 B, 5644 PCM frames exact, zero tail OK");
     }

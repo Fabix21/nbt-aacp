@@ -1,9 +1,9 @@
-// g++ -Iref -pthread test_fc_auto_eq_host.cpp -o /tmp/fc143 && /tmp/fc143
-#define FC143_TEST
-#include "fc_auto_eq.hpp"
+// g++ -Iref -pthread test_fc_auto_eq_host.cpp -o /tmp/surround && /tmp/surround
+#define SURROUND_TEST
+#include "../../carplay/surround/most_layout.hpp"
 #include <assert.h>
 
-using namespace fc143;
+using namespace surround;
 static const unsigned me=0x2068;
 static const uint8_t reg[]={2,0,0,0, 3,1,2,0x22, 0x46,0x20,0x40,0x24};
 static const uint8_t source[]={0,0,0,0xfc,0};
@@ -33,14 +33,15 @@ static void cycle(uint8_t slot,uint8_t channels,uint8_t sampling,Action expected
         const uint8_t want[]={2,2,255,13,0,0,16,2};
         assert(m.dst==0x103 && m.src==me && m.fblock==0x24 && m.inst==0x40 &&
                m.fkt==0xc2a && m.opType==kOpStatus && m.data.size()==8 && !memcmp(&m.data[0],want,8));
-        c.sent=true;
+        c.queued(Report,true,600);
         v.src=me; v.dst=0x103; v.data=want;
         r.receive(v,kNormal); // ignore loopback
     }
     for (unsigned i=700;i<5000;i+=100) assert(c.step(r,me,i,true,m)==None);
     assert(c.step(r,me,5100,false,m)==(expected==Report ? Restore : None));
     if (expected==Report) assert(m.dst==r.amp && m.src==me && !memcmp(&m.data[0],body,8));
-    assert(c.step(r,me,5200,false,m)==None);
+    c.queued(Restore,true,5100);
+    assert(c.step(r,me,5500,false,m)==None);
 }
 static void test_f3(uint8_t slot,Action expected) {
     Route r={}; Control c={}; Msg m;
@@ -68,11 +69,69 @@ static void test_f3(uint8_t slot,Action expected) {
         const uint8_t want[]={1,13,255,13,0,0,16,2};
         assert(m.dst==0x103 && m.src==me && m.inst==0x50 && m.opType==kOpStatus &&
                m.data.size()==8 && !memcmp(&m.data[0],want,8));
-        c.sent=true;
+        c.queued(Report,true,600);
         assert(c.step(r,me,800,false,m)==Restore && m.inst==0x50 && !memcmp(&m.data[0],body,8));
     }
 }
+static void failures_and_resume() {
+    Route r={}; Control c={}; Msg m;
+    setup(r);
+    request(r,c,m);
+    const uint8_t body[]={2,13,255,2,0,0,16,2};
+    View v={0,2,0,me,0x2046,0x24,0x40,0xc2a,kOpStatus,0,body,8,580};
+    r.receive(v,kNormal);
+    assert(c.step(r,me,600,true,m)==Report);
+    c.queued(Report,false,600);
+    assert(c.step(r,me,700,true,m)==None);
+    assert(c.step(r,me,900,true,m)==Get);
+    assert(c.step(r,me,950,true,m)==None);
+    v.rxMs=990; r.receive(v,kNormal);
+    assert(c.step(r,me,1000,true,m)==Report);
+    c.queued(Report,true,1000);
+    assert(c.step(r,me,1100,false,m)==Restore);
+    c.queued(Restore,false,1100);
+    assert(c.step(r,me,1200,false,m)==None);
+    assert(c.step(r,me,1400,false,m)==Restore && !memcmp(&m.data[0],body,8));
+    c.queued(Restore,true,1400);
+    assert(!c.sent && c.lost==2);
+    // Repeated navigation, pause and call interruptions. Tick wrap is intentional.
+    for(unsigned i=0;i<10000;++i) {
+        uint32_t t=0xffffff00u+1000*i;
+        assert(c.step(r,me,t,true,m)==None);
+        assert(c.step(r,me,t+400,true,m)==Get);
+        v.rxMs=t+450; r.receive(v,kNormal);
+        assert(c.step(r,me,t+500,true,m)==Report);
+        c.queued(Report,true,t+500);
+        assert(c.step(r,me,t+600,false,m)==Restore);
+        c.queued(Restore,true,t+600);
+    }
+    request(r,c,m);
+    v.rxMs=580; r.receive(v,kNormal);
+    assert(c.step(r,me,600,true,m)==Report);
+    c.queued(Report,true,600);
+    assert(c.step(r,me,700,false,m)==Restore);
+    c.queued(Restore,false,700);
+    v.dst=r.amp; r.receive(v,kNormal);
+    v.dst=me; r.receive(v,kNormal);
+    assert(c.step(r,me,1200,false,m)==None && !c.sent);
+    request(r,c,m);
+    for(unsigned i=0;i<3;i++) {
+        unsigned t=600+400*i;
+        v.rxMs=t-10; r.receive(v,kNormal);
+        assert(c.step(r,me,t,true,m)==Report);
+        c.queued(Report,false,t);
+        assert(c.step(r,me,t+300,true,m)==(i==2 ? None : Get));
+    }
+    assert(c.step(r,me,8000,true,m)==None && !c.sent);
+    assert(c.step(r,me,8100,false,m)==None);
+}
 int main() {
+    failures_and_resume();
+    for(unsigned src=0;src<=0xffff;src++) {
+        assert(surround_eq_source(src,0)==(src==0xfc));
+        assert(surround_eq_source(src,1)==(src==0xfc || src==0xf3));
+        assert(surround_buffered(src,0)==(src==0xfc || src==0x123));
+    }
     test_f3(0,Report);
     test_f3(1,Report);
     test_f3(2,Unknown);
@@ -101,13 +160,13 @@ int main() {
     request(r,c,m);
     v.len=8; r.receive(v,kNormal);
     assert(c.step(r,me,600,true,m)==Report);
-    c.sent=true;
+    c.queued(Report,true,600);
     v.dst=r.amp; r.receive(v,kNormal);
     assert(c.step(r,me,700,false,m)==None); // BMW has reclaimed the stream
     request(r,c,m);
     r.receive(v,kNormal);
     assert(c.step(r,me,600,true,m)==Report);
-    c.sent=true;
+    c.queued(Report,true,600);
     r.change(r.amp,r.player,false);
     assert(c.step(r,me,700,false,m)==None); // never restore into another source
     setup(r);
@@ -127,5 +186,5 @@ int main() {
     fc_apac_delivered(wr,1,400);
     assert(!rd->last);
     munmap(wr,sizeof *wr); munmap(rd,sizeof *rd); shm_unlink(FC_APAC_NAME);
-    puts("FC143 idle/stereo/native 5.1, fallback, ownership, teardown and RAM OK");
+    puts("Surround idle/stereo/native 5.1, fallback, ownership, teardown and RAM OK");
 }

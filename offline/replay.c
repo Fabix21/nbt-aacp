@@ -54,7 +54,6 @@ static size_t drain(struct cp103 *s){
     }
     return n;
 }
-#include "fc_layout_test.inc"
 #ifdef CP103_EMBEDDED
 #include "session_test.inc"
 #endif
@@ -69,7 +68,6 @@ int cp103_replay(const char *file)
     unsigned epoch=1;
     double worst=0,peak=0;
     int rc;
-    CHECK(!test_fc_layout());
     CHECK(f && fread(blob,1,sizeof blob,f)==sizeof blob-1);
     fclose(f);
     CHECK(!memcmp(blob,"APACFRM1",8) && rd(blob+8)==6 && rd(blob+12)==6 && rd(blob+16)==1024 && rd(blob+20)==33);

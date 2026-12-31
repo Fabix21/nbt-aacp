@@ -663,14 +663,6 @@ extern int cp103_replay(const char *);
 #endif
 int main(int argc, char** argv)
 {
-#ifdef CP103_LAYOUT_TRIAL
-    // ENET client only. Do not initialize a second CarPlay session or open A2I.
-    if (argc == 2 && (!strcmp(argv[1], "--fc-layout-test") || !strcmp(argv[1], "--fc-layout-refresh"))) {
-        extern int fc_layout_trial(int refresh);
-        setvbuf(stdout, 0, _IOLBF, 0);
-        return fc_layout_trial(!strcmp(argv[1], "--fc-layout-refresh"));
-    }
-#endif
 #ifdef CP103_OFFLINE
     /* Only the internal lwIP loopback is linked for replay. */
       extern int airplay_replay_init(void);
@@ -701,7 +693,7 @@ int main(int argc, char** argv)
     g_opt.prompt_out = getenv("NBT_AA_PROMPT_OUT");
     g_opt.aux_source = getenv("NBT_AUX_SOURCE") ? (unsigned)strtoul(getenv("NBT_AUX_SOURCE"), 0, 16) : 0xf3;
 #ifdef CP103_AUTO_EQ
-    g_opt.f3_51 = getenv("NBT_F3_51") && !strcmp(getenv("NBT_F3_51"),"1");
+    g_opt.f3_51 = getenv(NBT_F3_ENV) && !strcmp(getenv(NBT_F3_ENV),"1");
 #endif
     g_opt.knob_invert = getenv("NBT_KNOB_INVERT") && !strcmp(getenv("NBT_KNOB_INVERT"), "1");
     g_opt.right_hand_drive = getenv("NBT_DRIVE_SIDE") && !strcmp(getenv("NBT_DRIVE_SIDE"), "right");
@@ -781,15 +773,12 @@ int main(int argc, char** argv)
     signal(SIGINT, stopped);
     signal(SIGPIPE, SIG_IGN);
 #ifdef CP103_FC_DIAG
-#ifdef CP103_LAYOUT_TRIAL
-    say("[CP103] build=FC1 source=%04X enabled=%d revision=0141 layout=manual",
-        g_opt.aux_source, g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
-#elif defined(CP103_AUTO_EQ)
-    say("[CP103] build=FC1 source=%04X enabled=%d revision=0143 layout=auto-c2a",
-        g_opt.aux_source, g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123 || cp_f3_multichannel()));
+#ifdef CP103_AUTO_EQ
+    say("[CP103] build=FC1 source=%04X enabled=%d revision=" NBT_CP_REVISION " layout=auto-c2a",
+        g_opt.aux_source, g_opt.audio && (surround_buffered(g_opt.aux_source,cp_f3_multichannel())));
 #else
-    say("[CP103] build=FC1 source=%04X enabled=%d revision=0131",g_opt.aux_source,
-        g_opt.audio && (g_opt.aux_source==0xfc || g_opt.aux_source==0x123));
+    say("[CP103] build=FC1 source=%04X enabled=%d revision=" NBT_CP_REVISION " layout=standard",g_opt.aux_source,
+        g_opt.audio && surround_buffered(g_opt.aux_source,0));
 #endif
 #endif
     say("nbt_carplay: %dx%d (view %dx%d, %dx%d mm) at %d fps, state in %s%s%s%s", g_opt.width, g_opt.height,
