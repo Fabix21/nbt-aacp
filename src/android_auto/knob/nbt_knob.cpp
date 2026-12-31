@@ -4654,7 +4654,7 @@ unsigned g_motionNew = 0;   // kinds heard for the first time, for the main loop
 
 void onMotionTap(const nbt::most::View& m, nbt::most::MsgClass c, void*) {
 #ifdef CP103_AUTO_EQ
-    if surround_eq_source(g_auxSource,surround::route.f3) surround::tap(m,c);
+    if (surround_eq_source(g_auxSource,surround::route.f3)) surround::tap(m,c);
     if (!g_motionOn) return;
 #endif
     if (m.fblock != 0x05 || m.inst != 0x00 || m.op != nbt::most::kOpStatus ||
@@ -4857,6 +4857,7 @@ int main(int argc, char** argv) {
 #ifdef CP103_AUTO_EQ
     surround::route.f3=g_auxSource==0xf3 && getenv(NBT_F3_ENV) && !strcmp(getenv(NBT_F3_ENV),"1");
     const bool autoEq=!trace && sends.empty() && surround_eq_source(g_auxSource,surround::route.f3);
+    if (autoEq) surround::open_status();
     needTap=needTap || autoEq;
 #endif
     if (needTap && !most.setTap(&onMotionTap, NULL)) {
@@ -4990,7 +4991,7 @@ int main(int argc, char** argv) {
     }
     if (!trace) unlink(kOutWant);
 #ifdef CP103_AUTO_EQ
-    if (autoEq) surround::poll(most,(uint32_t)nowMs(),false);
+    if (autoEq) { surround::poll(most,(uint32_t)nowMs(),false); surround::close_status(); }
 #endif
     if (g_promptBuilt) { connectionCmd(most, 0x054, g_promptConn); unlink(kPromptReady); usleep(200000); }
     if (subscribed) { sourceNotification(most, false); usleep(200000); }

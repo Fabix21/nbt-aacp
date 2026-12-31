@@ -8,6 +8,25 @@
             <div class="d-flex justify-content-between align-items-end"><span>[[Memory in use]]</span><span class="fs-3" id="statsMemory">-</span></div>
             <canvas id="statsMemoryGraph" height="90" style="width: 100%; height: 90px; background: #181818;"></canvas>
         </div>
+        <section class="col-12" aria-labelledby="surroundTitle">
+            <div class="border rounded p-3">
+                <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center">
+                    <h5 id="surroundTitle" class="mb-0">CarPlay audio</h5>
+                    <button class="btn btn-sm btn-outline-primary" type="button" id="surroundWav">Download 5.1 test WAV</button>
+                </div>
+                <div class="mt-2 fw-semibold" id="surroundSource">Waiting for 00FC or F3 (5.1 test)</div>
+                <div class="small mt-1" id="surroundEq"></div>
+                <div class="row g-2 mt-1" id="surroundPeaks"></div>
+                <div class="small mt-2" id="surroundCounters"></div>
+                <details class="small mt-2">
+                    <summary>How to test</summary>
+                    <p class="mb-0 mt-1">PCM levels at the mixer and queued C2A messages cannot confirm speaker output.
+                    Park first and set a low volume. Play the downloaded WAV from your phone in a multichannel player.
+                    Listen for left, right, center, LFE, left surround and right surround in order, three seconds each.
+                    Check for APAC here. Some players downmix WAV to stereo.</p>
+                </details>
+            </div>
+        </section>
         <div class="col-12 col-md-8">
             <input type="search" class="form-control" id="statsFilter" autocomplete="off" placeholder="[[Programs to show, e.g. HmiMain3D,nbt_remote]]">
         </div>

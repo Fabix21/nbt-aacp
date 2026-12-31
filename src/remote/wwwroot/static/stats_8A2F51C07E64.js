@@ -79,14 +79,78 @@ document.addEventListener("visibilitychange", Stats_Ask);
 cbDisplayDefault.push((e) => {
     if (!stats_active) return;
     stats_active = false;
+    Stats_Surround(null);
     Stats_Ask();
 });
 cbSocketOnOpen.push((event) => { if (stats_active) Stats_Ask(); });
 cbSocketOnMessage.push((event) => {
     if (typeof event.data != "string" || !event.data.startsWith('{"action":"stats"')) return;
     stats_last = JSON.parse(event.data).data;
+    Stats_Surround(stats_last.surround);
     if (stats_last.total >= 0) stats_history.push(stats_last.total);
     if (stats_last.all) stats_memory.push(100 - 100 * stats_last.free / stats_last.all);
     for (const values of [stats_history, stats_memory]) if (values.length > 120) values.shift();
     if (stats_active) Stats_Show();
 });
+
+// The browser builds the test locally. No remote tone injection or volume changes.
+function Stats_SurroundWave() {
+    const rate = 48000, frames = 3 * rate, size = 6 * frames * 12;
+    const wave = new ArrayBuffer(68 + size), data = new DataView(wave);
+    const word = (i, n) => data.setUint16(i, n, true);
+    const dword = (i, n) => data.setUint32(i, n, true);
+    const text = (i, s) => Array.from(s).forEach((ch, j) => data.setUint8(i+j, ch.charCodeAt(0)));
+    text(0, "RIFF"); dword(4, size+60); text(8, "WAVEfmt "); dword(16, 40);
+    word(20, 0xfffe); word(22, 6); dword(24, rate); dword(28, rate*12);
+    word(32, 12); word(34, 16); word(36, 22); word(38, 16);
+    dword(40, 0x60f); // FL FR FC LFE SL SR
+    dword(44, 1); word(50, 0x10); // KSDATAFORMAT_SUBTYPE_PCM
+    new Uint8Array(wave, 52, 8).set([128,0,0,170,0,56,155,113]);
+    text(60, "data"); dword(64, size);
+    [440, 554, 660, 60, 392, 494].forEach((hz, channel) => {
+        for (let i=0; i<frames; ++i) {
+            const t = i / rate, pulse = t % 1;
+            const envelope = Math.max(0, Math.min(1, pulse*40, (0.72-pulse)*40));
+            const sample = 3276 * envelope * Math.sin(2*Math.PI*hz*t);
+            data.setInt16(68 + 12*(channel*frames+i) + 2*channel, Math.round(sample), true);
+        }
+    });
+    return wave;
+}
+document.getElementById("surroundWav").addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([Stats_SurroundWave()], {type:"audio/wav"}));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "NBT-5.1-L-R-C-LFE-Ls-Rs.wav";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+});
+const surroundMeters = ["Left", "Right", "Center", "LFE", "Left surround", "Right surround"].map((name) => {
+    const cell = document.createElement("label"), bar = document.createElement("progress");
+    cell.className = "col-6 col-md-4 small";
+    bar.max = 60;
+    bar.value = 0;
+    bar.className = "w-100 d-block";
+    cell.append(name, bar);
+    document.getElementById("surroundPeaks").append(cell);
+    return bar;
+});
+function Stats_Surround(d) {
+    const fmt = {0:"No buffered PCM",1:"Interrupted",23:"AAC 2.0",65:"APAC 5.1",66:"APAC 5.1.2 folded to 5.1",100:"Realtime stereo"};
+    const input = d && [23,65,66].includes(d.format) ? " · 48 kHz" : "";
+    const output = d && d.blocks ? " → 44.1 kHz · 8 slots" : "";
+    document.getElementById("surroundSource").textContent = d
+        ? d.source + " · " + (fmt[d.format] || "Unknown") + input + output
+        : "Waiting for 00FC or F3 (5.1 test)";
+    const state = !d || !d.playing ? "Inactive" : d.queued ? "5.1 report queued"
+        : d.nativeCC === 13 ? "BMW reports 5.1" : d.nativeCC === 2 ? "BMW reports stereo" : "Waiting for player";
+    document.getElementById("surroundEq").textContent = d
+        ? "Amplifier " + d.amp + " · Player " + d.player + " · C2A · " + state + " · Rejected sends " + d.rejected : "";
+    document.getElementById("surroundCounters").textContent = d
+        ? "A2I blocks " + d.blocks + " · Partial or empty " + d.partial + " · Write errors " + d.errors : "";
+    surroundMeters.forEach((meter, i) => {
+        const db = d && d.peak[i] ? Math.max(-60,20*Math.log10(d.peak[i]/32768)) : -60;
+        meter.value = db + 60;
+        meter.title = db.toFixed(1) + " dBFS";
+    });
+}

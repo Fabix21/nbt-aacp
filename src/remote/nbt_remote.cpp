@@ -74,6 +74,7 @@
 #include "nv_screen.hpp"
 #include "pipeline.hpp"
 #include "stats.hpp"
+#include "surround_stats.hpp"
 #include "term.hpp"
 #include "update.hpp"
 
@@ -1146,7 +1147,8 @@ void* statsThread(void*) {
         while (!g_statsMs) pthread_cond_wait(&g_statsCv, &g_statsMx);
         pthread_mutex_unlock(&g_statsMx);
         const long long t0 = nowMs();
-        const Str text = stats::Reader::json(reader.read());
+        Str text = stats::Reader::json(reader.read());
+        text.insert(text.size()-1,",\"surround\":"+surround_stats::json((unsigned)nowMs()));
         pthread_mutex_lock(&g_statsMx);
         g_statsText = text;
         pthread_mutex_unlock(&g_statsMx);

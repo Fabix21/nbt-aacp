@@ -1059,10 +1059,18 @@ static pthread_t g_main_thread, g_prompt_thread;
 static int g_running, g_prompt_on;
 static volatile int g_audio_stop;
 #ifdef CP103_AUTO_EQ
-#include "surround/apac_monitor.h"
+#include "surround/channel_meter.h"
+static struct surround_meter meter;
 static struct fc_apac_live *fc_output;
 static unsigned fc_format;
-static void fc_lost_output(void) { if (fc_output) fc_output->last=0; }
+static void fc_lost_output(void) {
+    if (!fc_output) return;
+    fc_output->last=0;
+    meter.pcm.at=0;
+    meter.pcm.format=0;
+    memset(meter.pcm.peak,0,sizeof meter.pcm.peak);
+    surround_publish(&fc_output->seq,&fc_output->pcm,&meter.pcm,sizeof meter.pcm);
+}
 static void fc_apac_close(void)
 {
     if (!fc_output) return;
@@ -1554,6 +1562,10 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
             flags = 0xb0c00800u;
         else if (o->multich && !o->primed)
             flags = MULTI_STEREO;
+#ifdef CP103_AUTO_EQ
+        if(o==&g_main && fc_output && o->primed>=2)
+            surround_measure(&meter,(const int16_t*)b,size/o->frame_bytes,fc_format);
+#endif
         r = g_a2i.write(o->h, b, size, flags);
         if (r == 0 && factory_out(o) && o->primed == 1) {
             r = g_a2i.start(o->h);
@@ -1563,6 +1575,8 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
         }
 #ifdef CP103_AUTO_EQ
         if (o == &g_main && fc_output) {
+            if (o->primed>=2)
+                surround_block(&meter,fc_output,(uint32_t)asked,g_opt.aux_source,fc_format,size/o->frame_bytes,r);
             if (r) fc_lost_output();
             else if (o->primed >= 2) fc_apac_delivered(fc_output,fc_format,(uint32_t)asked);
         }
@@ -1722,7 +1736,11 @@ static void fill_multi(short* o, unsigned frames)
     fc_format=0;
     if (fc_output) format=&fc_format;
 #endif
-    if(RATE==MULTI_RATE && frames<=4096 && airplay_buffered_output(o,frames,&speech,format)>=0){
+    int rendered=RATE==MULTI_RATE && frames<=4096 ? airplay_buffered_output(o,frames,&speech,format) : -1;
+#ifdef CP103_AUTO_EQ
+    meter.rendered=rendered;
+#endif
+    if(rendered>=0){
         unsigned i;
         mix_buffered(o,frames,speech);
         /* Automatic F3 carries the stereo monitor only. Never mirror onto real APAC slots. */
@@ -1955,6 +1973,7 @@ int audio_start(void)
     g_audio_stop = 0;
 #ifdef CP103_AUTO_EQ
     if (surround_eq_source(g_opt.aux_source,cp_f3_multichannel()) && !strcmp(g_main.endpoint,"input_multich_0")) {
+        memset(&meter,0,sizeof meter);
         fc_output=fc_apac_map(1);
         say("[Surround] %04X APAC monitor %s",g_opt.aux_source,fc_output ? "ready" : "unavailable");
     }

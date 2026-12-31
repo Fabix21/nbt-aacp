@@ -5,7 +5,7 @@ from build import here,root,out
 def check():
     subprocess.run([sys.executable,str(here/'build.py'),'--clean-build','--embedded','--image'],check=True)
     env=dict(os.environ,NBT_EMULATOR_IMAGE=str(out/'cp103.ifs'))
-    run=subprocess.run(['py','-3',str(root/'scripts/run-nbt-emulator-tcg.py'),'--smoke-test','28','--native'],
+    run=subprocess.run(['py','-3',str(root/'scripts/run-nbt-emulator-tcg.py'),'--smoke-test','55','--native'],
                        env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=200)
     (out/'check-viewer.log').write_bytes(run.stdout)
     lines=run.stdout.decode('utf-8','replace')
@@ -27,7 +27,7 @@ def check():
                 'CP103 range flush, full flush, EOF OK', 'CP103 render while producer lock held OK',
                 'CP103 surround APAC monitor and close OK', 'CP103 F3 opt-in negotiated and isolated PCM 6/6 OK',
                 'CP103 diagnostic late/empty/rendered counters OK', 'CP103 empty extension after flush, then APAC PCM OK',
-                'CP103 staging maximum 941 frames OK', 'CP103 concurrent producer render flush OK', 'CP103 PASS', 'NBT_APAC_TEST_DONE')
+                'CP103 staging maximum 941 frames OK', 'CP103 concurrent producer render flush OK', 'CP103 FIR 1505280 frames', 'CP103 PASS', 'NBT_APAC_TEST_DONE')
     if 'CP103 FAIL' in report or any(marker not in report for marker in required):
         raise SystemExit('QNX replay did not pass')
     (here/'embedded-qnx.log').write_text(report+'\n',encoding='utf8')

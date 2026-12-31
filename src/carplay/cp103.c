@@ -105,6 +105,12 @@ struct cp103 *cp103_open(unsigned type,unsigned format,const uint8_t key[32],con
     return s;
 }
 
+/* Called by the decoder owner with the session lock held. Do not contend
+ * with the mixer for timing statistics unless a log line is due. */
+unsigned cp103_decoder_format(const struct cp103 *s,unsigned *mask) {
+    *mask=s->stats.mask;
+    return s->stats.last;
+}
 struct cp103_stats cp103_stats(const struct cp103 *s){
     struct cp103_stats d=s->stats;
     pthread_mutex_lock((pthread_mutex_t *)&s->render_lock);

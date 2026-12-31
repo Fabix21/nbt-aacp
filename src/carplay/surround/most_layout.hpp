@@ -145,6 +145,11 @@ struct Control {
 static pthread_mutex_t mx=PTHREAD_MUTEX_INITIALIZER;
 static Route route;
 static Control ctl;
+static surround_eq_live *status;
+static void open_status() { status=surround_eq_map(1); }
+static void close_status() {
+    if (status) { munmap(status,sizeof *status); status=NULL; shm_unlink(EQ_STATUS_NAME); }
+}
 static void info(const uint8_t *p,uint32_t len) {
     pthread_mutex_lock(&mx);
     route.registry(p,len);
@@ -193,6 +198,11 @@ static void poll(Client& client,uint32_t now,bool media) {
     }
     Msg m;
     Action act=ctl.step(r,self,now,active,m);
+    if (status) {
+        surround_eq eq={now,r.source(),r.amp,r.player,(unsigned)r.playing,(unsigned)active,
+                        r.updates ? (unsigned)r.bytes[3] : 0u,(unsigned)ctl.sent,ctl.lost};
+        surround_publish(&status->seq,&status->eq,&eq,sizeof eq);
+    }
     if (act==None) return;
     if (act==Missing) { stamped("[Surround] no fresh player C2A status, skip\n"); return; }
     if (act==Report || act==Native || act==Unknown)

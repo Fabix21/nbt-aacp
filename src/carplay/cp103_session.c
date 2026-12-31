@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <time.h>
 
 struct cp103_session {
     int negotiated, listener, fd;
@@ -12,8 +13,6 @@ struct cp103_session {
     pthread_t thread;
     int running, stopping, result;
     unsigned packets,decoded;
-    uint64_t lock_misses __attribute__((aligned(8)));
-    uint64_t lock_silent_frames __attribute__((aligned(8)));
     uint64_t stream_id;
     struct cp103 *player;
     uint8_t input[4096];
@@ -186,15 +185,23 @@ static void *receive_audio(void *arg)
     struct cp103_session *s=arg;
     int eof=0;
     unsigned last=0,mask=0,changes=0;
+    struct timespec start,until;
+    const int timed=!clock_gettime(CLOCK_THREAD_CPUTIME_ID,&start);
     for(;;){
         int rc,out;
         pthread_mutex_lock(&s->lock);
         if(s->stopping){pthread_mutex_unlock(&s->lock);break;}
         out=cp103_decode_next(s->player);
         if(out==CP103_FRAME){
-            struct cp103_stats d=cp103_stats(s->player);
+            unsigned active;
+            const unsigned format=cp103_decoder_format(s->player,&active);
             ++s->decoded;
-            if(d.last && ((last!=d.last && changes<32) || mask!=d.mask || s->decoded%512==0)){
+            if(format && ((last!=format && changes<32) || mask!=active || s->decoded%512==0)){
+                struct cp103_stats d=cp103_stats(s->player);
+                if (timed && s->decoded%512==0 && !clock_gettime(CLOCK_THREAD_CPUTIME_ID,&until)) {
+                    long long ns=(long long)(until.tv_sec-start.tv_sec)*1000000000LL+until.tv_nsec-start.tv_nsec;
+                    say("[CP103] receiver CPU us=%lld frames=%u",ns/1000,s->decoded);
+                }
                 if(last!=d.last) changes++;
                 last=d.last; mask=d.mask;
                 say("[CP103] pcm index=%u codec=%s channels=%d rate=48000 apac6=%u apac8=%u aac=%u active=0x%02X",
@@ -234,8 +241,6 @@ int cp103_start_receiver(struct cp103_session *s)
     if(!s || !s->player || s->running) return -1;
     s->stopping=s->result=0;
     s->packets=s->decoded=0;
-    __sync_lock_test_and_set(&s->lock_misses,0);
-    __sync_lock_test_and_set(&s->lock_silent_frames,0);
     if(pthread_create(&s->thread,NULL,receive_audio,s)) return -1;
     s->running=1;
     return 0;
@@ -334,8 +339,7 @@ int cp103_test_contention(struct cp103_session *s)
     pthread_mutex_lock(&s->lock);
     rc=cp103_output(s,0,pcm,8,NULL);
     pthread_mutex_unlock(&s->lock);
-    if(rc || __sync_fetch_and_add(&s->lock_misses,0)!=0 ||
-       __sync_fetch_and_add(&s->lock_silent_frames,0)!=0) return -1;
+    if(rc) return -1;
     for(i=0;i<8*8;i++) if(pcm[i]) return -1;
     return 0;
 }

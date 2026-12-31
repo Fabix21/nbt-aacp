@@ -22,7 +22,7 @@ objects=sorted('carplay-obj/'+p.name for p in (work/'carplay-obj').glob('*.o') i
 for p in (work/'src/carplay').glob('*.c'):
     if p.name.startswith('test_'):
         continue
-    if p.name not in ('nbt_carplay.c','cp_airplay.c','cp_audio.c') and (cp/p.name).read_bytes()!=p.read_bytes():
+    if p.name not in ('nbt_carplay.c','cp_airplay.c','cp_audio.c','cp103.c','cp103_session.c') and (cp/p.name).read_bytes()!=p.read_bytes():
         raise ValueError('stale object for '+p.name)
 mix=out/'audio103.o'
 run(compiler,*build_qnx.CC,'-O2','-Wc,-std=gnu99','-DCP103_OFFLINE',*eq_flags,'-Wc,-ffunction-sections',

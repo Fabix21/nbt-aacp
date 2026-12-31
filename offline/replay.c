@@ -12,6 +12,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include <time.h>
 #define CHECK(x) do { if(!(x)){printf("CP103 FAIL line %d: %s\n",__LINE__,#x);return 1;} }while(0)
 static const uint8_t key[32]={1,2,3}, slots[6]={6,2,0,4,1,7};
 static uint8_t blob[149262], wire[8192], plain[4096];
@@ -270,6 +271,29 @@ int cp103_replay(const char *file)
         puts("CP103 BMW A/B 12/12 isolated impulses, slots 0/1 silent");
     }
 #endif
+    /* More than 1.4 million output samples, wrap the queue and verify
+     * the 147/160 conversion ratio between flushes. No wall-time pass threshold. */
+    {
+        static float pulse[1024][6];
+        struct timespec t0,t1;
+        unsigned loop,frames=0;
+        int timed=!clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t0);
+        s=cp103_open(103,65,key,slots);
+        CHECK(s);
+        for(loop=0;loop<1600;loop++) {
+            size_t got;
+            pulse[0][loop%6]=0.5f;
+            cp103_test_pcm(s,pulse[0],1024);
+            while((got=cp103_pull(s,pcm[0],256))!=0) frames+=(unsigned)got;
+            CHECK(frames==(loop+1)*1024u*147u/160u);
+            if(loop%100==99) cp103_flush(s);
+        }
+        cp103_close(s);
+        CHECK(frames==1505280u);
+        if(timed && !clock_gettime(CLOCK_THREAD_CPUTIME_ID,&t1))
+            printf("CP103 FIR CPU us=%lld\n",((long long)(t1.tv_sec-t0.tv_sec)*1000000000LL+t1.tv_nsec-t0.tv_nsec)/1000);
+        puts("CP103 FIR 1505280 frames, 16 flushes, no drift OK");
+    }
     puts("CP103 PASS");
     return 0;
 }

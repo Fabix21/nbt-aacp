@@ -32,6 +32,7 @@ void cp103_render_fail(struct cp103 *,int error);
 size_t cp103_pending(struct cp103 *);
 unsigned cp103_switches(struct cp103 *);
 struct cp103_stats {unsigned apac,apac8,aac,mask,last,requested; uint64_t late,empty,rendered,wait_total_us,wait_max_us,wait_calls;};
+unsigned cp103_decoder_format(const struct cp103 *,unsigned *mask);
 struct cp103_stats cp103_stats(const struct cp103 *);
 int cp103_partial(struct cp103 *);
 struct cp103 *cp103_setup(const struct bp *stream,const uint8_t slots[6]);
