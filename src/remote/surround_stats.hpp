@@ -27,9 +27,9 @@ static inline std::string json(unsigned now) {
     int n=snprintf(out,sizeof out,
         "{\"source\":\"%04X\",\"format\":%u,\"peak\":[%u,%u,%u,%u,%u,%u],\"blocks\":%u,"
         "\"partial\":%u,\"errors\":%u,\"amp\":\"%04X\",\"player\":\"%04X\","
-        "\"playing\":%u,\"apac\":%u,\"nativeCC\":%u,\"queued\":%u,\"rejected\":%u}",
+        "\"playing\":%u,\"apac\":%u,\"nativeCC\":%u,\"queued\":%u,\"rejected\":%u,\"hdd\":\"%04X\",\"oe\":\"%04X\"}",
         p.source?p.source:e.source,p.format,p.peak[0],p.peak[1],p.peak[2],p.peak[3],p.peak[4],p.peak[5],
-        p.blocks,p.partial,p.errors,e.amp,e.player,e.playing,e.apac,e.nativeCC,e.queued,e.rejected);
+        p.blocks,p.partial,p.errors,e.amp,e.player,e.playing,e.apac,e.nativeCC,e.queued,e.rejected,e.hdd,e.oe);
     return n>0 && (size_t)n<sizeof out ? out : "null";
 }
 }

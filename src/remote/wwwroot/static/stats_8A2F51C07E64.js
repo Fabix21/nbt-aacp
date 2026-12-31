@@ -142,10 +142,12 @@ function Stats_Surround(d) {
     document.getElementById("surroundSource").textContent = d
         ? d.source + " · " + (fmt[d.format] || "Unknown") + input + output
         : "Waiting for 00FC or F3 (5.1 test)";
+    const address = value => !value || value === "0000" ? "—" : value;
     const state = !d || !d.playing ? "Inactive" : d.queued ? "5.1 report queued"
         : d.nativeCC === 13 ? "BMW reports 5.1" : d.nativeCC === 2 ? "BMW reports stereo" : "Waiting for player";
     document.getElementById("surroundEq").textContent = d
-        ? "Amplifier " + d.amp + " · Player " + d.player + " · C2A · " + state + " · Rejected sends " + d.rejected : "";
+        ? "MOST · Amp " + address(d.amp) + " · 00FC (24/40) " + address(d.hdd) + " · F3 (24/50) " + address(d.oe)
+            + " · C2A · " + state + " · Rejected sends " + d.rejected : "";
     document.getElementById("surroundCounters").textContent = d
         ? "A2I blocks " + d.blocks + " · Partial or empty " + d.partial + " · Write errors " + d.errors : "";
     surroundMeters.forEach((meter, i) => {

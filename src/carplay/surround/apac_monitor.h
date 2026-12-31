@@ -19,7 +19,7 @@ struct surround_pcm {
     uint32_t at, source, format, peak[6], blocks, partial, errors;
 };
 struct surround_eq {
-    uint32_t at, source, amp, player, playing, apac, nativeCC, queued, rejected;
+    uint32_t at, source, amp, player, playing, apac, nativeCC, queued, rejected, hdd, oe;
 };
 struct fc_apac_live {
     volatile uint32_t last, seq;

@@ -49,6 +49,7 @@ static void test_f3(uint8_t slot,Action expected) {
     const uint8_t entries[]={4,0,0,0, 3,1,2,0x22, 0x46,0x20,0x40,0x24,
                              0x47,0x20,0x53,0x24, 0x45,0x10,0x50,0x24};
     r.registry(entries,sizeof entries);
+    assert(r.hdd==0x2046 && r.oe==0x1045 && r.player==r.oe);
     View v={0,2,0,me,0x100e,3,0,0xc03,kOpStatus,0,source,5,50};
     r.receive(v,kNormal);
     assert(!r.playing && r.player==0x1045 && c.step(r,me,100,true,m)==None);
@@ -170,6 +171,10 @@ int main() {
     r.change(r.amp,r.player,false);
     assert(c.step(r,me,700,false,m)==None); // never restore into another source
     setup(r);
+    const uint8_t ambiguous[]={4,0,0,0, 3,1,2,0x22, 0x46,0x20,0x40,0x24,
+                               0x47,0x20,0x50,0x24, 0x45,0x10,0x50,0x24};
+    r.registry(ambiguous,sizeof ambiguous);
+    assert(r.hdd==0x2046 && !r.oe && r.player==r.hdd);
     r.registry(reg,sizeof(reg)-1);
     assert(!r.amp && !r.player);
     uint8_t collision[]={3,0,0,0,3,1,2,0x22,0x46,0x20,0x40,0x24,2,1,2,0x22};

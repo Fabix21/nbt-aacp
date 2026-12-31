@@ -12,7 +12,7 @@ namespace surround {
 using namespace nbt::most;
 
 struct Route {
-    unsigned amp, player, generation;
+    unsigned amp, player, generation, hdd, oe;
     bool playing, f3;
     unsigned source() const { return f3 ? 0xf3 : 0xfc; }
     unsigned instance() const { return surround_instance(source()); }
@@ -23,22 +23,25 @@ struct Route {
         if (amp==a && player==h && playing==active) return;
         amp=a; player=h; playing=active; ++generation; updates=ampUpdates=0;
     }
+    // A duplicated or invalid owner invalidates only its own entry. Discovery
+    // of another source never changes the source selected in iDrive.
+    static void collect(unsigned& owner,unsigned addr,bool valid) {
+        owner=valid && (!owner || owner==addr) ? addr : 0xffff;
+    }
     void registry(const uint8_t *p,uint32_t len) {
-        unsigned a=0,h=0;
+        unsigned a=0;
+        hdd=oe=0;
         if (len>=4 && rdLe32(p)<=(len-4)/4) {
             for (unsigned i=0;i<rdLe32(p);++i) {
                 unsigned addr=rdLe16(p+4+i*4), key=rdLe16(p+6+i*4);
-                if (key==0x2202) {
-                    if (addr<0x100 || addr>0x1ff || (a && a!=addr)) { a=0; break; }
-                    a=addr;
-                } else if (key==0x2400+instance()) {
-                    const bool owner=(addr>>8)==0x20 || (f3 && (addr>>8)==0x10);
-                    if (!owner || (h && h!=addr)) { h=0; break; }
-                    h=addr;
-                }
+                if (key==0x2202) collect(a,addr,(addr>>8)==1);
+                if (key==0x2440) collect(hdd,addr,(addr>>8)==0x20);
+                if (key==0x2450) collect(oe,addr,(addr>>8)==0x20 || (addr>>8)==0x10);
             }
         }
-        change(a,h,playing);
+        if (hdd==0xffff) hdd=0;
+        if (oe==0xffff) oe=0;
+        change(a==0xffff ? 0 : a,f3 ? oe : hdd,playing);
     }
     void receive(const View& v,MsgClass cls) {
         if (cls!=kNormal && cls!=kNoInfo) return;
@@ -186,7 +189,7 @@ static bool fresh(uint32_t now,bool enabled) {
 static void poll(Client& client,uint32_t now,bool media) {
     const unsigned self=client.state()==kUp ? client.deviceId() : 0;
     pthread_mutex_lock(&mx);
-    if (!self) route.change(0,0,false);
+    if (!self) { route.hdd=route.oe=0; route.change(0,0,false); }
     Route r=route;
     pthread_mutex_unlock(&mx);
     bool active=fresh(now,media && self && r.playing);
@@ -200,7 +203,7 @@ static void poll(Client& client,uint32_t now,bool media) {
     Action act=ctl.step(r,self,now,active,m);
     if (status) {
         surround_eq eq={now,r.source(),r.amp,r.player,(unsigned)r.playing,(unsigned)active,
-                        r.updates ? (unsigned)r.bytes[3] : 0u,(unsigned)ctl.sent,ctl.lost};
+                        r.updates ? (unsigned)r.bytes[3] : 0u,(unsigned)ctl.sent,ctl.lost,r.hdd,r.oe};
         surround_publish(&status->seq,&status->eq,&eq,sizeof eq);
     }
     if (act==None) return;
