@@ -1,18 +1,68 @@
-# Experimental CarPlay 5.1 fork
+# CarPlay 5.1 on NBT
 
-This branch builds on upstream release `94fa753` and adds a buffered CP103/APAC
-path for CarPlay. On the tested BMW F32, six separate channels were heard via
-USB source 0123 and Music Collection source 00FC when the native player had a
-5.1 track selected. The native player's channel layout still controls the
-result: selecting a stereo track limits CarPlay to stereo. Forcing 5.1 without
-a native 5.1 track remains unsolved. Badge text alone does not prove 5.1.
+Build 0144 uses upstream 210 (`8335a3a7`) and the CP103 changes from 0143.
+Keep the working slot when testing. Change **Settings → Sound → Playback method**
+and restart NBT for the new selection to take effect.
 
-Choose the appropriate Playback method in iDrive; the change needs a restart.
-Keep a known-working slot when testing experimental builds. Vehicle-specific
-traces, original proprietary binaries, decoder sources, and credentials are
-not part of this branch.
+| Playback method | Buffered media | Automatic C2A |
+| --- | --- | --- |
+| Music Collection (00FC) | APAC / AAC | 24/40, source 2 |
+| F3 (5.1 test) | APAC / AAC | 24/50, source 1, experimental |
+| Automatic (F3) | Original playback | Off |
+| USB (0123) | APAC / AAC | Off |
+| USB2 (0122), DVD (0027), Legacy (F6) | Original playback | Off |
+
+On the test F32 with Harman Kardon, build 0142 played discrete surround
+through 00FC with stereo selected in Music Collection. That session began
+with a multichannel track selected. A cold boot with an empty collection
+and the F3 path still need listening tests. No USB music stick is needed for 00FC.
+
+## Control and audio boundaries
+
+- `src/carplay/surround/audio_profiles.h` separates CP103 negotiation, factory
+  PCM output and amplifier notifications. F3 multichannel requires explicit opt-in.
+- CP103 offers 65 (APAC 5.1) and 23 (AAC stereo) at 48 kHz. Format 66 can be
+  folded into six channels in the decoder and is covered by replay. Advertising
+  it previously caused misleading badges. Eight A2I slots do not imply height speakers.
+- The FIR converts 48 kHz to 44.1 kHz at 147/160. Slots 0–1 carry the monitor.
+  Slots 2–7 carry L, R, C, Ls, Rs, LFE. Build 0144 retains the previous queue,
+  layout flags and priming. The mixer publishes peaks in shared RAM without
+  waiting for MOST or browser clients.
+- `most_layout.hpp` resolves amp 22/02 and both candidate player entries using
+  the MOST registry. Only the selected, active source can trigger a Get.
+  After 350 ms of recent APAC output, the knob requests C2A. A missing reply
+  gets one more request. An ambiguous owner or unknown template suppresses the report.
+- A supported stereo reply is copied to a Status for the amp, using the
+  knob client's own address. The outgoing layout byte becomes 0D. The report
+  uses the selected player slot and 44.1 kHz code 02. The original eight
+  bytes are saved for restore. A later native report to the amp takes precedence.
+- An unsuccessful local send has up to two retries at least 250 ms apart.
+  Reports need a new Get. Changing route or client discards the old state.
+  Queue acceptance is only a local result. Check the physical speakers.
+
+## Diagnostics
+
+On ENET open [Statistics](http://169.254.199.99:8000/) after enabling the web
+interface in Developer Options. The CarPlay audio section shows mixer peak
+levels, buffered format, MOST owners, C2A status, partial or empty blocks and
+write errors. A partial block can occur on pause or seek. Counters are local
+to the current processes. An address of zero is shown as a dash.
+
+The WAV button generates an 18-second 48 kHz WAVEFORMATEXTENSIBLE file
+in the browser. At low volume, check L, R, C, LFE, Ls, Rs in three-second
+windows. A phone player can downmix the file. Verify APAC in Statistics and
+compare with a known multichannel player. Save `knob.log` and `carplay-1.log`
+right away. `[Surround]` identifies route and C2A events. `[CP103]` includes
+format and render counters. Receiver CPU time is cumulative over the receive
+thread, including socket work, when supported by QNX.
 
 ## Building and updating
+
+Run `sh scripts/test_surround.sh` on Linux and `node scripts/test_surround_web.js`
+before packaging. Set `NBT_FC_AUTO_EQ=1` for **both** the full QNX build and
+the CP103 build. With the local emulator inputs, run `python offline/check.py`.
+Verify the packaged payload with
+`python scripts/verify_cp103_directory.py <payload-directory> --auto-eq`.
 
 The upstream `build_all.py` builds the normal CarPlay program, **not** the
 CP103 variant. The stock upstream build workflow is disabled on this fork to
@@ -34,10 +84,12 @@ the upstream Windows build needs a QNX SDK and private build inputs.
 ## GitHub Actions
 
 `Build experimental CP103 5.1` runs on pushes to `fabix/**` (except
-documentation-only changes) and supports `workflow_dispatch`. GitHub requires
-the workflow file on the default branch for manual dispatch to appear; use a
-branch push until that prerequisite is met. It produces an Actions artifact,
-retained for seven days, and never creates a GitHub Release.
+documentation-only changes) and supports manual dispatch on the fork branch.
+A Linux job tests source selection, C2A retries, the mixer, network loss and
+browser export before the Windows job. A successful run retains the installer
+artifact for seven days and publishes a prerelease with a ZIP, SHA-256 and
+recent commit subjects. The tag points to the workflow commit. The profile
+revision and the GitHub run number identify separate builds.
 
 The build reads encrypted, split inputs from the separate private repository
 `Fabix21/nbt-cp103-build-inputs`, pinned to a specific commit. The repo uses a
