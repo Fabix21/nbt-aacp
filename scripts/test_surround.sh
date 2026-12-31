@@ -2,7 +2,7 @@
 # Linux checks, no proprietary inputs. Run from the repository root.
 set -eu
 d=$(mktemp -d)
-trap 'rm -f "$d/menu" "$d/most" "$d/meter" "$d/rate" "$d/loss"; rmdir "$d"' EXIT
+trap 'rm -f "$d/menu" "$d/most" "$d/meter" "$d/rate" "$d/loss" "$d/gap" "$d/source"; rmdir "$d"' EXIT
 knob=src/android_auto/knob
 for flags in '' '-DCP103_AUTO_EQ'; do
     g++ -std=c++11 $flags src/idrive/test_audio_source_host.cpp -o "$d/menu"
@@ -10,6 +10,11 @@ for flags in '' '-DCP103_AUTO_EQ'; do
 done
 g++ -std=c++11 -O2 -Wall -Wextra -Werror -I"$knob/ref" -pthread "$knob/test_fc_auto_eq_host.cpp" -lrt -o "$d/most"
 "$d/most"
+g++ -std=c++11 -O2 -Wall -Wextra -Werror "$knob/test_fc_gap_host.cpp" -o "$d/gap"
+"$d/gap"
+g++ -std=c++11 -O1 -pthread -I"$knob/ref" -ffunction-sections -fdata-sections -Wl,--gc-sections \
+    "$knob/test_fc_source_host.cpp" -o "$d/source"
+"$d/source"
 g++ -std=c++11 -O2 -Wall -Wextra -Werror src/remote/test_surround_stats_host.cpp -lrt -o "$d/meter"
 "$d/meter"
 for flags in '' '-DCP103_FC_DIAG' '-DCP103_FC_DIAG -DCP103_AUTO_EQ'; do

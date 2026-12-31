@@ -130,6 +130,9 @@
 #include "panel_keys.hpp"
 #include "title_wait.hpp"
 #include "source_restore.hpp"
+#ifdef CP103_AUTO_EQ
+#include "fc_gap.hpp"
+#endif
 #include "motion_feed.hpp"
 #include "bt_start.hpp"
 #include "ctrl_sources.hpp"
@@ -2767,6 +2770,102 @@ bool isMainSource(unsigned id) {
 }
 int g_prevMain = -1;            // the last real main source (for "AUX chosen", which must look past an empty table)
 
+#ifdef CP103_AUTO_EQ
+// 0142: FC -> empty C03 at 355.890, AUX_LEFT_PAUSE at 355.892,
+// iPhone rate=0 at 355.917. A manual Play rebuilt FC with the normal 053.
+// Keep routing and call handling on the real C03 throughout a gap.
+bool g_fcRecovery=false;
+fcgap::Gap g_fcGap={};
+pthread_mutex_t g_fcMx=PTHREAD_MUTEX_INITIALIZER;
+
+bool fcMusicPlaying() {
+    // Sample interruption flags directly during a gap. The UI cache may
+    // legitimately lag a just-started call on a coarse directory timestamp.
+    return !g_stop && sessionRunning() && carPlaySession() && mediaState()==2 &&
+           access(kVoice,F_OK)!=0 && access(kPhoneCall,F_OK)!=0 && access(kSiriMicWant,F_OK)!=0 &&
+           access(kPromptReq,F_OK)!=0 && access("/fs/ram3/nbt-aa-call",F_OK)!=0 &&
+           access("/fs/ram3/nbt-cp-tel-want",F_OK)!=0;
+}
+
+void fcPauseIfPlaying() {
+    if (!fcMusicPlaying()) return;
+    pthread_mutex_lock(&g_auxMx);
+    g_wePaused=true;
+    g_auxLeftMs=nowMs();
+    pthread_mutex_unlock(&g_auxMx);
+    // Explicit pause, never toggle a phone that may already have paused.
+    wheelKeyLine(127,1,"FC_LEFT_PAUSE");
+    wheelKeyLine(127,0,"FC_LEFT_PAUSE");
+}
+
+fcgap::Action fcTable(const nbt::most::View& m,int source,int aux) {
+    const bool valid=m.src==0x100e && !m.data[0] && !m.data[1];
+    fcgap::Table next=fcgap::Interrupted;
+    if (valid && m.len==2) next=fcgap::Empty;
+    else if (valid && m.len==5 && source==0xfc && aux==0) next=fcgap::Playing;
+    else if (source>=0 && source!=0xfc) next=fcgap::OtherMain;
+    const long long now=nowMs();
+    const bool start=next==fcgap::Empty && g_lastSource==0xfc &&
+                     now-g_callBackMs>=3000 && fcMusicPlaying();
+    pthread_mutex_lock(&g_fcMx);
+    const fcgap::Action action=g_fcGap.table(now,next,start);
+    pthread_mutex_unlock(&g_fcMx);
+    if (action==fcgap::Defer) printf("[FC gap] empty C03 during playback, deferring pause\n");
+    if (action==fcgap::Recovered) printf("[FC gap] 00FC returned\n");
+    if (action==fcgap::Cancel) printf("[FC gap] interrupted, cancelled\n");
+    return action;
+}
+
+void fcRecoveryIfNeeded(nbt::most::Client& most) {
+    static long long next=0, want=0;
+    const long long now=nowMs();
+    if (now<next) return;
+    next=now+50;
+    pthread_mutex_lock(&g_fcMx);
+    const bool pending=g_fcGap.phase!=fcgap::Gap::Idle;
+    pthread_mutex_unlock(&g_fcMx);
+    if (!pending && !want) return;
+    const bool eligible=pending && most.state()==nbt::most::kUp && fcMusicPlaying();
+    const bool ready=eligible && access(kOutOpen,F_OK)==0;
+    pthread_mutex_lock(&g_fcMx);
+    pthread_mutex_lock(&g_outWantMx);
+    // A user switch owns the output and supersedes this attempt. Unlike the
+    // regular switch, never ask if the output did not actually open.
+    const bool available=!g_auxPendingSince && g_outWantSince==want;
+    fcgap::Action action=g_fcGap.poll(now,eligible && available,ready);
+    if (action==fcgap::Open) {
+        if (FILE* f=fopen(kOutWant,"w")) {
+            fclose(f);
+            want=g_outWantSince=now;
+        } else {
+            g_fcGap.phase=fcgap::Gap::Idle;
+            action=fcgap::Pause;
+        }
+    }
+    if (want && g_fcGap.phase==fcgap::Gap::Idle) {
+        if (available) { g_outWantSince=0; unlink(kOutWant); }
+        want=0;
+    }
+    pthread_mutex_unlock(&g_outWantMx);
+    pthread_mutex_unlock(&g_fcMx);
+    if (action==fcgap::Open) printf("[FC gap] still empty, preparing output\n");
+    if (action==fcgap::Cancel) printf("[FC gap] playback or route changed, cancelled\n");
+    if (action==fcgap::Request && fcMusicPlaying() && access(kOutOpen,F_OK)==0) {
+        pthread_mutex_lock(&g_fcMx);
+        const bool stillEmpty=g_fcGap.phase==fcgap::Gap::Asked;
+        pthread_mutex_unlock(&g_fcMx);
+        if (stillEmpty && g_lastSource==-2) {
+            printf("[FC gap] one 00FC request, output ready\n");
+            requestSourceNow(most,0xfc);
+        }
+    }
+    if (action==fcgap::Pause && g_lastSource==-2) {
+        printf("[FC gap] no confirmed route, ending recovery\n");
+        fcPauseIfPlaying();
+    }
+}
+#endif
+
 void onSource(const nbt::most::View& m, void*) {
     if (m.fkt != 0xC03 || m.len < 2) return;
     // {00 00} then per connection {id hi, id lo, state}: state 00 playing, 01 muted, 03 paused by the car (a
@@ -2814,6 +2913,9 @@ void onSource(const nbt::most::View& m, void*) {
     g_bmwMicBusy = micBusy;
     voiceSourceState(aux, other, m);
     callState(call, interrupting);
+#ifdef CP103_AUTO_EQ
+    const fcgap::Action gap=g_fcRecovery ? fcTable(m,s,aux) : fcgap::Keep;
+#endif
     if (s == g_lastSource) return;                        // the same status once per receiver
     const int prev = g_lastSource;
     g_lastSource = s;
@@ -2839,6 +2941,10 @@ void onSource(const nbt::most::View& m, void*) {
     }
     if (!g_auxPause || prev == -1) return;                // -1: the first status after start, nothing changed
     if (nowMs() - g_callBackMs < 3000) return;            // our own switch back after a CarPlay call: no pause
+#ifdef CP103_AUTO_EQ
+    if (gap==fcgap::Defer) return;
+    if (gap==fcgap::Pause) { fcPauseIfPlaying(); return; }
+#endif
     if (prev == (int)g_auxSource && s != (int)g_auxSource) {
         const int st = mediaState();
         const bool paused = sessionRunning() && st != 3;   // already paused: nothing to do, nothing to resume
@@ -4857,6 +4963,7 @@ int main(int argc, char** argv) {
 #ifdef CP103_AUTO_EQ
     surround::route.f3=g_auxSource==0xf3 && surround_f3_mode(getenv(NBT_F3_ENV))!=NBT_F3_DEFAULT;
     const bool autoEq=!trace && sends.empty() && surround_eq_source(g_auxSource,surround::route.f3);
+    g_fcRecovery=autoEq && g_auxSource==0xfc && g_playAux && g_auxPause && g_auxResume;
     if (autoEq) surround::open_status();
     needTap=needTap || autoEq;
 #endif
@@ -4942,6 +5049,9 @@ int main(int argc, char** argv) {
             unlink("/fs/ram3/nbt-aa-wheel.taken");
         }
         if (!trace) favouritesIfNeeded(most);
+#ifdef CP103_AUTO_EQ
+        if (g_fcRecovery) fcRecoveryIfNeeded(most);
+#endif
         auxPendingIfNeeded(most);
         if (!trace) { screenIfNeeded(most); mapIfNeeded(most); telStatusIfNeeded(most); redirectIfNeeded(most); }
         if (!trace) restoreSourceIfNeeded(most);       // before the play switch: sees the session start first
