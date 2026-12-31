@@ -1,17 +1,60 @@
-"""Verify CP103 in a PyInstaller one-directory installer payload."""
+"""Check every payload item plus the production CarPlay/knob/HMI/remote contract."""
+import argparse
 import hashlib
 import json
-import sys
 from pathlib import Path
+import re
 
-payload = Path(sys.argv[1])
-binary = (payload / 'slot' / 'nbt_carplay').read_bytes()
-manifest = json.loads((payload / 'manifest.json').read_text(encoding='utf-8'))
-entries = [x for x in manifest['files'] if x['source'] == 'slot/nbt_carplay']
-if len(entries) != 1 or entries[0]['size'] != len(binary):
-    raise SystemExit('Incorrect CP103 entry or size in installer')
-if entries[0]['sha256'] != hashlib.sha256(binary).hexdigest():
-    raise SystemExit('Incorrect CP103 SHA-256 in installer')
-if b'[CP103] build=FC1' not in binary or b'[CP103] pcm index=' not in binary or b'--cp103-replay' in binary:
-    raise SystemExit('Installer does not contain production CP103')
-print('Installer contains verified CP103:', entries[0]['sha256'])
+
+def revision():
+    header = Path(__file__).resolve().parents[1] / "src/carplay/surround/audio_profiles.h"
+    return re.search(r'^#define NBT_CP_REVISION "(\d{4})"$', header.read_text(), re.M)[1]
+
+
+def verify(payload, automatic):
+    manifest = json.loads((payload / 'manifest.json').read_text(encoding='utf-8'))
+    files = set()
+    for entry in manifest['files']:
+        name = entry['source']
+        path = (payload / name).resolve()
+        if name in files or not path.is_relative_to(payload.resolve()):
+            raise ValueError(f'Invalid manifest path {name}')
+        files.add(name)
+        data = path.read_bytes()
+        if len(data) != entry['size'] or hashlib.sha256(data).hexdigest() != entry['sha256']:
+            raise ValueError(f'Size or digest mismatch for {name}')
+
+    def require(name, *markers):
+        if 'slot/' + name not in files:
+            raise ValueError(f'{name} missing from manifest')
+        data = (payload / 'slot' / name).read_bytes()
+        if not data.startswith(b'\x7fELF\x01') or data[18:20] != b'\x03\x00':
+            raise ValueError(f'Unexpected architecture for {name}')
+        for token in markers:
+            if token not in data:
+                raise ValueError(f'{name} missing {token!r}')
+        return data
+
+    carplay = require('nbt_carplay', b'[CP103] build=FC1', b'[CP103] pcm index=')
+    knob = require('nbt_knob')
+    for test in (b'--cp103-replay', b'--fc-layout-test', b'--fc-layout-refresh',
+                 b'/dev/sysregs/AUDIO_CHANNEL_0', b'/nbt-surround-apac-replay'):
+        if test in carplay or test in knob:
+            raise ValueError(f'Diagnostic-only marker {test!r} in production')
+    if automatic:
+        name = b'/nbt-surround-apac'
+        require('nbt_carplay', name, b'NBT_F3_51',
+                f'revision={revision()} layout=auto-c2a'.encode())
+        require('nbt_knob', name, b'NBT_F3_51', b'C2A %s', b'[Surround]')
+        require('native_service', b'f3-51', b'NBT_F3_51')
+        require('libNbtAndroidAutoMain.so', b'f3-51', b'F3 (5.1 test)')
+        require('nbt_remote', name, b'Stats_SurroundWave', b'surroundPeaks', b'NBTPACK1')
+    print(f"Verified {manifest['version']}, {len(files)} items, auto C2A check={automatic}")
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('payload', type=Path)
+    parser.add_argument('--auto-eq', action='store_true')
+    args = parser.parse_args()
+    verify(args.payload, args.auto_eq)
