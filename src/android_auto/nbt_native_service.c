@@ -1732,6 +1732,7 @@ int main(int argc, char** argv)
         printf("[native] audio source %04X: %s (package file audio-source%s)\n", audio_source_id,
                getenv("NBT_AA_MEDIA_OUT"), f6 ? " f6" : usb_source ? " USB" : mc_source ? " Music Collection" :
                dvd_source ? " DVD" :
+               surround_f3_mode(getenv(NBT_F3_ENV))==NBT_F3_WIDE ? " F3 wide init" :
                surround_f3_mode(getenv(NBT_F3_ENV))==NBT_F3_SLOTS_ONLY ? " F3 slots 2-7 test" :
                surround_f3_mode(getenv(NBT_F3_ENV)) ? " F3 5.1 test" : ": none, the default");
     } else {

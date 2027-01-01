@@ -172,12 +172,12 @@ const char* const kSchemeAbout[]={"Suggests dark mode when the headlights are on
                                   "Suggests dark mode at all times"};
 const char* const kAudioSourceValues[]={"f3","f6","0123","0122","00FC","0027"
 #ifdef CP103_AUTO_EQ
-    ,NBT_F3_OPTION,NBT_F3_SLOTS_OPTION
+    ,NBT_F3_OPTION,NBT_F3_SLOTS_OPTION,NBT_F3_WIDE_OPTION
 #endif
 };
 const char* const kAudioSourceShown[]={"Automatic","Legacy","USB (0123)","USB2 (0122)","Music Collection (00FC)","DVD (0027)"
 #ifdef CP103_AUTO_EQ
-    ,"F3 (5.1 test)","F3 (test slots 2-7)"
+    ,"F3 (5.1 test)","F3 (test slots 2-7)","F3 (wide init)"
 #endif
 };
 const char* const kAudioSourceAbout[]={"Override Online Entertainment (F3)","Override Rear-seat Entertainment (F6)",
@@ -187,6 +187,7 @@ const char* const kAudioSourceAbout[]={"Override Online Entertainment (F3)","Ove
 #ifdef CP103_AUTO_EQ
     ,"Experimental CarPlay 5.1 through Online Entertainment (F3)"
     ,"APAC test with slots 0-1 muted. If silent, keep volume low and return to F3 (5.1 test)."
+    ,"Parked test. Temporary OE1 mapping. May lose audio."
 #endif
 };
 const int kAudioSourceCount=sizeof(kAudioSourceValues)/sizeof(kAudioSourceValues[0]);

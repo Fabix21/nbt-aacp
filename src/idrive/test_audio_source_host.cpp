@@ -18,13 +18,13 @@ int main() {
     const settings::Choice& source = settings::kChoices[settings::kAudioSourceChoice];
     const char* const values[] = {"f3", "f6", "0123", "0122", "00FC", "0027"
 #ifdef CP103_AUTO_EQ
-        ,"f3-51","f3-slots"
+        ,"f3-51","f3-slots","f3-wide"
 #endif
     };
     const char* const labels[] = {"Automatic", "Legacy", "USB (0123)", "USB2 (0122)",
                                   "Music Collection (00FC)", "DVD (0027)"
 #ifdef CP103_AUTO_EQ
-        ,"F3 (5.1 test)","F3 (test slots 2-7)"
+        ,"F3 (5.1 test)","F3 (test slots 2-7)","F3 (wide init)"
 #endif
     };
     const int count=sizeof(values)/sizeof(values[0]);

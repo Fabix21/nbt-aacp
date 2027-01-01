@@ -68,14 +68,18 @@ static void cycle(uint8_t slot,uint8_t channels,uint8_t sampling,Action expected
     c.queued(Restore,true,5100);
     assert(c.step(r,me,5500,false,m)==None);
 }
-static void test_f3(uint8_t slot,Action expected) {
+static void test_f3(uint8_t slot,Action expected,bool wide=false) {
     assert(surround_f3_mode(surround_f3_setting("f3-slots"))==NBT_F3_SLOTS_ONLY);
     assert(surround_f3_mode(surround_f3_setting("f3-51"))==NBT_F3_SURROUND);
     assert(!surround_f3_mode(surround_f3_setting("f3")));
     assert(!surround_f3_mode(surround_f3_setting("f3-slots-x")));
+    assert(surround_f3_mode(surround_f3_setting("f3-wide"))==3);
+    assert(!surround_f3_mode(surround_f3_setting("f3-wide-x")));
+    assert(!surround_f3_mode("30"));
     assert(!surround_f3_mode("2x") && !surround_f3_mode(NULL));
     Route r={}; Control c={}; Msg m;
     r.f3=true;
+    r.wide=wide;
     const uint8_t entries[]={4,0,0,0, 3,1,2,0x22, 0x46,0x20,0x40,0x24,
                              0x47,0x20,0x53,0x24, 0x45,0x10,0x50,0x24};
     r.registry(entries,sizeof entries);
@@ -101,11 +105,11 @@ static void test_f3(uint8_t slot,Action expected) {
     assert(eq.bmwKind==(slot ? ActiveReply : ResetReply) && eq.bmwSrc==slot &&
            eq.bmwLayout==2 && eq.bmwAgeMs==50 && !eq.txSrc);
     if (expected==Report) {
-        const uint8_t want[]={1,13,255,13,0,0,16,2};
+        const uint8_t want[]={uint8_t(slot==2 ? 2 : 1),13,255,13,0,0,16,2};
         assert(m.dst==0x103 && m.src==me && m.inst==0x50 && m.opType==kOpStatus &&
                m.data.size()==8 && !memcmp(&m.data[0],want,8));
         c.queued(Report,true,600);
-        assert(c.snapshot(r,700,true).txSrc==1);
+        assert(c.snapshot(r,700,true).txSrc==want[0]);
         assert(c.step(r,me,800,false,m)==Restore && m.inst==0x50 && !memcmp(&m.data[0],body,8));
     }
 }
@@ -175,6 +179,9 @@ int main() {
     test_f3(0,Report);
     test_f3(1,Report);
     test_f3(2,Unknown);
+    test_f3(2,Report,true);
+    test_f3(1,Report,true);
+    test_f3(0,Report,true);
     cycle(0,2,255,Report);
     cycle(1,2,2,Report);
     cycle(2,2,2,Report);

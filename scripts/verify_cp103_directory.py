@@ -47,6 +47,10 @@ def verify(payload, automatic):
                 f'revision={revision()} layout=auto-c2a'.encode())
         require('nbt_knob', name, b'NBT_F3_51', b'C2A %s', b'[Surround]', b'[FC gap]')
         require('nbt_carplay', b'F3 slots 2-7 test')
+        require('nbt_carplay', b'[F3 wide] A2I ready')
+        require('nbt_knob', b'[F3 wide]', b'AuxInOE1')
+        require('native_service', b'f3-wide')
+        require('libNbtAndroidAutoMain.so', b'f3-wide', b'F3 (wide init)')
         require('native_service', b'f3-51', b'f3-slots', b'NBT_F3_51')
         require('libNbtAndroidAutoMain.so', b'f3-51', b'F3 (5.1 test)', b'f3-slots', b'F3 (test slots 2-7)')
         require('nbt_remote', name, b'Stats_SurroundWave', b'surroundPeaks', b'surroundMonitor',

@@ -3,20 +3,23 @@
 #ifndef NBT_AUDIO_PROFILES_H
 #define NBT_AUDIO_PROFILES_H
 #include <string.h>
-#define NBT_CP_REVISION "0148"
+#define NBT_CP_REVISION "0149"
 #define NBT_F3_OPTION "f3-51"
 #define NBT_F3_SLOTS_OPTION "f3-slots"
+#define NBT_F3_WIDE_OPTION "f3-wide"
 #define NBT_F3_ENV "NBT_F3_51"
-enum { NBT_F3_DEFAULT=0, NBT_F3_SURROUND=1, NBT_F3_SLOTS_ONLY=2 };
+enum { NBT_F3_DEFAULT=0, NBT_F3_SURROUND=1, NBT_F3_SLOTS_ONLY=2, NBT_F3_WIDE=3 };
 
 static inline const char *surround_f3_setting(const char *value)
 {
     if (value && !strcmp(value,NBT_F3_SLOTS_OPTION)) return "2";
+    if (value && !strcmp(value,NBT_F3_WIDE_OPTION)) return "3";
     return value && !strcmp(value,NBT_F3_OPTION) ? "1" : "0";
 }
 static inline int surround_f3_mode(const char *value)
 {
     if (value && !strcmp(value,"2")) return NBT_F3_SLOTS_ONLY;
+    if (value && !strcmp(value,"3")) return NBT_F3_WIDE;
     return value && !strcmp(value,"1") ? NBT_F3_SURROUND : NBT_F3_DEFAULT;
 }
 
