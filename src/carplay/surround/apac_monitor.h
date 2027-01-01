@@ -21,6 +21,7 @@ struct surround_pcm {
 };
 struct surround_eq {
     uint32_t at, source, amp, player, playing, apac, nativeCC, queued, rejected, hdd, oe;
+    uint32_t bmwKind, bmwSrc, bmwLayout, bmwAgeMs, txSrc, bmwToAmp;
 };
 struct fc_apac_live {
     volatile uint32_t last, seq;

@@ -13,11 +13,36 @@ static void setup(Route& r) {
     r.receive(v,kNormal);
     assert(r.playing && r.amp==0x103 && r.player==0x2046);
 }
-static void request(Route& r,Control& c,Msg& m) {
+static void request(Route& r,Control& c,Msg& m,bool ok=true) {
     assert(c.step(r,me,100,true,m)==None);
     assert(c.step(r,me,430,true,m)==None);
     assert(c.step(r,me,500,true,m)==Get);
     assert(m.src==me && m.dst==0x2046 && m.opType==kOpGet && m.data.empty());
+    c.queued(Get,ok,500);
+}
+static void rejected_get() {
+    Route r={}; Control c={}; Msg m;
+    setup(r);
+    request(r,c,m,false);
+    const uint8_t body[]={2,2,255,2,0,0,16,2};
+    View v={0,2,0,me,0x2046,0x24,0x40,0xc2a,kOpStatus,0,body,8,580};
+    r.receive(v,kNormal);
+    assert(c.step(r,me,600,true,m)==None);
+    assert(c.lost==1);
+    assert(!c.snapshot(r,600,true).bmwKind);
+    assert(c.step(r,me,1500,true,m)==Get);
+    c.queued(Get,true,1500);
+    assert(c.step(r,me,1520,true,m)==None);
+    v.rxMs=1540; r.receive(v,kNormal);
+    assert(c.step(r,me,1600,true,m)==Report);
+    assert(c.snapshot(r,1600,true).bmwKind==ActiveReply);
+    assert(!c.snapshot(r,1600,true).bmwToAmp);
+    assert(!c.snapshot(r,1600,true).txSrc);
+    c.queued(Report,true,1600);
+    assert(c.snapshot(r,1620,true).txSrc==2);
+    assert(!c.snapshot(r,1630,false).bmwKind);
+    v.rxMs=1640; r.receive(v,kNormal);
+    assert(!c.snapshot(r,1650,true).bmwKind);
 }
 static void cycle(uint8_t slot,uint8_t channels,uint8_t sampling,Action expected) {
     Route r={}; Control c={}; Msg m;
@@ -63,6 +88,7 @@ static void test_f3(uint8_t slot,Action expected) {
     assert(r.playing && c.step(r,me,100,true,m)==None);
     assert(c.step(r,me,500,true,m)==Get);
     assert(m.dst==0x1045 && m.inst==0x50 && m.fkt==0xc2a && m.opType==kOpGet);
+    c.queued(Get,true,500);
     uint8_t body[]={slot,13,255,2,0,0,16,2};
     if (!slot) body[7]=255;
     View reply={0,2,0,me,0x1045,0x24,0x40,0xc2a,kOpStatus,0,body,8,580};
@@ -71,11 +97,15 @@ static void test_f3(uint8_t slot,Action expected) {
     assert(!r.updates);
     reply.inst=0x50; r.receive(reply,kNormal);
     assert(c.step(r,me,600,true,m)==expected);
+    const surround_eq eq=c.snapshot(r,630,true);
+    assert(eq.bmwKind==(slot ? ActiveReply : ResetReply) && eq.bmwSrc==slot &&
+           eq.bmwLayout==2 && eq.bmwAgeMs==50 && !eq.txSrc);
     if (expected==Report) {
         const uint8_t want[]={1,13,255,13,0,0,16,2};
         assert(m.dst==0x103 && m.src==me && m.inst==0x50 && m.opType==kOpStatus &&
                m.data.size()==8 && !memcmp(&m.data[0],want,8));
         c.queued(Report,true,600);
+        assert(c.snapshot(r,700,true).txSrc==1);
         assert(c.step(r,me,800,false,m)==Restore && m.inst==0x50 && !memcmp(&m.data[0],body,8));
     }
 }
@@ -90,6 +120,7 @@ static void failures_and_resume() {
     c.queued(Report,false,600);
     assert(c.step(r,me,700,true,m)==None);
     assert(c.step(r,me,900,true,m)==Get);
+    c.queued(Get,true,900);
     assert(c.step(r,me,950,true,m)==None);
     v.rxMs=990; r.receive(v,kNormal);
     assert(c.step(r,me,1000,true,m)==Report);
@@ -105,6 +136,7 @@ static void failures_and_resume() {
         uint32_t t=0xffffff00u+1000*i;
         assert(c.step(r,me,t,true,m)==None);
         assert(c.step(r,me,t+400,true,m)==Get);
+        c.queued(Get,true,t+400);
         v.rxMs=t+450; r.receive(v,kNormal);
         assert(c.step(r,me,t+500,true,m)==Report);
         c.queued(Report,true,t+500);
@@ -127,11 +159,13 @@ static void failures_and_resume() {
         assert(c.step(r,me,t,true,m)==Report);
         c.queued(Report,false,t);
         assert(c.step(r,me,t+300,true,m)==(i==2 ? None : Get));
+        if (i<2) c.queued(Get,true,t+300);
     }
     assert(c.step(r,me,8000,true,m)==None && !c.sent);
     assert(c.step(r,me,8100,false,m)==None);
 }
 int main() {
+    rejected_get();
     failures_and_resume();
     for(unsigned src=0;src<=0xffff;src++) {
         assert(surround_eq_source(src,0)==(src==0xfc));
@@ -145,6 +179,8 @@ int main() {
     cycle(1,2,2,Report);
     cycle(2,2,2,Report);
     cycle(2,13,2,Native);
+    cycle(3,13,2,Unknown);
+    cycle(0,13,255,Unknown);
     cycle(2,12,2,Unknown);
     cycle(3,2,2,Unknown);
     cycle(1,2,255,Unknown);
@@ -160,6 +196,7 @@ int main() {
     assert(!r.updates);
     assert(c.step(r,me,800,true,m)==None);
     assert(c.step(r,me,1500,true,m)==Get);
+    c.queued(Get,false,1500);
     assert(c.step(r,me,2500,true,m)==Missing);
     assert(c.step(r,me,4000,true,m)==None);
     assert(c.step(r,me,4500,false,m)==None);
@@ -172,6 +209,7 @@ int main() {
     request(r,c,m);
     r.receive(v,kNormal);
     assert(c.step(r,me,600,true,m)==Report);
+    assert(c.snapshot(r,601,true).bmwToAmp);
     c.queued(Report,true,600);
     r.change(r.amp,r.player,false);
     assert(c.step(r,me,700,false,m)==None); // never restore into another source

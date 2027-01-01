@@ -60,6 +60,7 @@ struct Route {
 };
 
 enum Action { None, Get, Report, Restore, Missing, Native, Unknown };
+enum ReplyKind { NoReply, ResetReply, ActiveReply, UnsupportedReply };
 struct Control {
     unsigned generation, device, seen, gets;
     bool requested, sent, done, tracking;
@@ -68,9 +69,29 @@ struct Control {
     unsigned owner, failures, lost;
     bool restoring;
     uint32_t retryAt;
+    bool getQueued;
+    ReplyKind reply;
+    static unsigned reportSource(const Route& r) { return r.f3 ? 1 : 2; }
+    surround_eq snapshot(const Route& r,uint32_t now,bool active) const {
+        // nativeCC is retained for old readers. Only attribute the matched
+        // response while the same player update and APAC interval are current.
+        const unsigned kind=active && r.playing && r.generation==generation && r.updates==seen
+                            ? unsigned(reply) : 0u;
+        surround_eq eq={now,r.source(),r.amp,r.player,(unsigned)r.playing,(unsigned)active,
+                        r.updates ? (unsigned)r.bytes[3] : 0u,(unsigned)sent,lost,r.hdd,r.oe,
+                        kind,kind ? unsigned(base[0]) : 0u,kind ? unsigned(base[3]) : 0u,
+                        kind ? now-r.when : 0u,sent ? reportSource(r) : 0u,
+                        unsigned(kind && r.recipient==r.amp)};
+        return eq;
+    }
     // A queued status is still not an acknowledgement from the amplifier.
     // Retry a rejected report via a fresh Get. Restore only on the same route.
     void queued(Action act,bool ok,uint32_t now) {
+        if (act==Get) {
+            getQueued=ok;
+            if (!ok) ++lost;
+            return;
+        }
         if (act!=Restore && act!=Report) return;
         if (!ok) {
             ++lost;
@@ -105,6 +126,7 @@ struct Control {
         }
         if (!apac) {
             tracking=requested=false;
+            reply=NoReply;
             gets=0;
             if (!sent) { failures=0; done=false; return None; }
             if (restoring && now-retryAt<250) return None;
@@ -117,28 +139,30 @@ struct Control {
         if (done || sent || (failures && now-retryAt<250)) return None;
         if (!tracking) { tracking=true; started=now; return None; }
         if (now-started<350) return None;
-        if (requested && r.updates!=seen && (r.recipient==local || r.recipient==r.amp) &&
+        if (requested && getQueued && r.updates!=seen && (r.recipient==local || r.recipient==r.amp) &&
             now-r.when<=900 && uint32_t(r.when-asked)<1000) {
             done=true;
             seen=r.updates;
             owner=r.ampUpdates;
             memcpy(base,r.bytes,8);
-            if (base[3]==0x0d) return Native;
             // BMW's Reset and SendEQ uses SrcNr 0 and unknown sampling frequency.
             // Active SendEQ uses 02 for the factory 44.1 kHz output.
-            bool idle=base[0]==0 && base[7]==0xff;
-            bool stereo=(base[0]==1 || (!r.f3 && base[0]==2)) && base[7]==2;
-            if (base[3]!=2 || (!idle && !stereo) || base[2]!=0xff ||
-                base[4] || base[5] || base[6]!=16)
-                return Unknown;
+            const bool idle=base[0]==0 && base[7]==0xff && base[3]==2;
+            const bool live=(base[0]==1 || base[0]==2) && base[7]==2 &&
+                            (base[3]==2 || base[3]==0x0d);
+            reply=UnsupportedReply;
+            if ((!idle && !live) || base[2]!=0xff || base[4] || base[5] || base[6]!=16) return Unknown;
+            reply=idle ? ResetReply : ActiveReply;
+            if (base[3]==0x0d) return Native;
+            // Preserve a surprising OE1 SrcNr 2 for diagnosis. Do not send on it.
+            if (r.f3 && base[0]==2) return Unknown;
             m.dst=r.amp; m.opType=kOpStatus; m.data.assign(base,base+8);
-            // AuxInOE1 has only SrcNr 1. HDD uses SrcNr 2 for multichannel.
-            m.data[0]=r.f3 ? 1 : 2; m.data[3]=0x0d; m.data[7]=2;
+            m.data[0]=reportSource(r); m.data[3]=0x0d; m.data[7]=2;
             return Report;
         }
         if (requested && now-asked<1000) return None;
         if (gets>=2) { done=true; return Missing; }
-        requested=true; asked=now; ++gets; seen=r.updates;
+        requested=true; getQueued=false; reply=NoReply; asked=now; ++gets; seen=r.updates;
         m.dst=r.player; m.opType=kOpGet;
         return Get;
     }
@@ -202,8 +226,7 @@ static void poll(Client& client,uint32_t now,bool media) {
     Msg m;
     Action act=ctl.step(r,self,now,active,m);
     if (status) {
-        surround_eq eq={now,r.source(),r.amp,r.player,(unsigned)r.playing,(unsigned)active,
-                        r.updates ? (unsigned)r.bytes[3] : 0u,(unsigned)ctl.sent,ctl.lost,r.hdd,r.oe};
+        const surround_eq eq=ctl.snapshot(r,now,active);
         surround_publish(&status->seq,&status->eq,&eq,sizeof eq);
     }
     if (act==None) return;

@@ -142,7 +142,8 @@ function Stats_AudioSample(d, now = Date.now()) {
     if (d && ["00F3","00FC"].includes(d.source)) {
         row.source = d.source;
         const number = n => Number.isInteger(n) ? n : null;
-        for (const key of ["format","blocks","partial","errors","playing","apac","nativeCC","queued","rejected","isolated"])
+        for (const key of ["format","blocks","partial","errors","playing","apac","nativeCC","queued","rejected","isolated",
+                           "bmwKind","bmwSrc","bmwLayout","bmwAgeMs","txSrc","bmwToAmp"])
             row[key] = number(d[key]);
         for (const key of ["amp","player","hdd","oe"])
             row[key] = typeof d[key] === "string" && /^[0-9A-F]{4}$/.test(d[key]) ? d[key] : null;
@@ -186,8 +187,14 @@ function Stats_Surround(d) {
         ? "Slots 0–1 · " + (d.isolated && !d.monitor[0] && !d.monitor[1] ? "muted · " : "")
             + "PCM peaks " + d.monitor[0] + " / " + d.monitor[1]
         : "";
-    const state = !d || !d.playing ? "Inactive" : d.queued ? "5.1 report queued"
-        : d.nativeCC === 13 ? "BMW reports 5.1" : d.nativeCC === 2 ? "BMW reports stereo" : "Waiting for player";
+    let state = "Inactive";
+    if (d && d.playing) {
+        state = d.bmwKind === 1 ? "BMW reset" : d.bmwKind === 2
+            ? "BMW SrcNr " + d.bmwSrc + " · " + (d.bmwLayout === 13 ? "5.1" : "stereo")
+            : d.bmwKind === 3 ? "Unknown BMW format" : "No matched BMW reply";
+        if (d.bmwKind) state += (d.bmwToAmp ? " → amp" : " → client") + " · " + d.bmwAgeMs + " ms ago";
+        if (d.queued) state += (d.txSrc ? " · TX SrcNr " + d.txSrc : "") + " · 5.1 report queued";
+    }
     document.getElementById("surroundEq").textContent = d
         ? "MOST · Amp " + address(d.amp) + " · 00FC (24/40) " + address(d.hdd) + " · F3 (24/50) " + address(d.oe)
             + " · C2A · " + state + " · Rejected sends " + d.rejected : "";

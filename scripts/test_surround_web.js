@@ -20,11 +20,19 @@ ctx.Stats_Surround({format:65,source:"00F3",blocks:125,peak:[0,0,0,0,1000,0],
     monitor:[280,0],isolated:0,playing:1,queued:1,rejected:0});
 assert.match(elements.surroundMonitor.textContent,/280/);
 assert.doesNotMatch(elements.surroundMonitor.textContent,/muted/i);
+ctx.Stats_Surround({peak:[],playing:1,source:"00F3",bmwKind:1,bmwAgeMs:1203,bmwSrc:0,bmwLayout:2,queued:1,txSrc:1});
+assert.match(elements.surroundEq.textContent,/BMW reset.*TX SrcNr 1/);
+assert.doesNotMatch(elements.surroundEq.textContent,/BMW stereo/);
+ctx.Stats_Surround({peak:[],playing:1,source:"00F3",bmwKind:2,bmwAgeMs:750,bmwSrc:1,bmwLayout:2,queued:1,txSrc:1,bmwToAmp:1});
+assert.match(elements.surroundEq.textContent,/→ amp/);
+assert.match(elements.surroundEq.textContent,/BMW SrcNr 1.*stereo.*750 ms.*TX SrcNr 1/);
+ctx.Stats_Surround({peak:[],playing:1,source:"00F3",nativeCC:13,queued:0});
+assert.doesNotMatch(elements.surroundEq.textContent,/5\.1/);
 ctx.Stats_Surround(null);
 assert.equal(elements.surroundMonitor.textContent,"");
 assert.equal(vm.runInContext("surroundMeters[0].value",ctx),0);
 const audio = {source:"00F3",format:65,blocks:401,isolated:1,monitor:[0,0],peak:[0,0,0,0,822,0],
-    queued:1,amp:"0102",title:"private",nested:{secret:1}};
+    queued:1,bmwKind:2,bmwAgeMs:600,bmwSrc:1,bmwLayout:2,txSrc:1,amp:"0102",title:"private",nested:{secret:1}};
 ctx.Stats_AudioSample(audio,1000);
 ctx.Stats_AudioSample(null,2000);
 ctx.Stats_AudioSample({...audio,blocks:403,peak:[0,0,0,0,812,0,"private"]},3000);
@@ -38,6 +46,7 @@ assert.equal(capture.samples[1].blocks,403);
 assert.deepEqual(capture.samples[1].monitor,[0,0]);
 assert.deepEqual(capture.samples[1].peak,[0,0,0,0,812,0]);
 assert.equal(capture.samples[1].isolated,1);
+assert.deepEqual(["bmwKind","bmwAgeMs","bmwSrc","bmwLayout","txSrc"].map(k=>capture.samples[1][k]),[2,600,1,2,1]);
 assert.equal(JSON.parse(ctx.Stats_AudioExport(34000)).samples.length,0);
 ctx.cbSocketOnMessage[0]({data:JSON.stringify({action:"stats",data:{surround:audio}})});
 assert.equal(JSON.parse(ctx.Stats_AudioExport()).samples.at(-1).blocks,401);

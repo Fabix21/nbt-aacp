@@ -16,7 +16,7 @@ int main() {
     memcpy(block,slots,sizeof slots);
     surround_measure(&m,block,256,65);
     surround_block(&m,wr,1000,0xfc,65,256,0);
-    surround_eq e={1000,0xfc,0x102,0x2045,1,1,2,1,0,0x2045,0x1046};
+    surround_eq e={1000,0xfc,0x102,0x2045,1,1,2,1,0,0x2045,0x1046,2,1,2,590,2,1};
     surround_publish(&status->seq,&status->eq,&e,sizeof e);
     using surround_stats::json;
     std::string s=json(1050);
@@ -24,6 +24,8 @@ int main() {
     assert(s.find("\"monitor\":[100,101]")!=std::string::npos);
     assert(s.find("\"amp\":\"0102\"")!=std::string::npos);
     assert(s.find("\"queued\":1")!=std::string::npos);
+    assert(s.find("\"bmwToAmp\":1")!=std::string::npos);
+    assert(s.find("\"bmwKind\":2,\"bmwSrc\":1,\"bmwLayout\":2,\"bmwAgeMs\":590,\"txSrc\":2")!=std::string::npos);
     assert(s.find("\"hdd\":\"2045\",\"oe\":\"1046\"")!=std::string::npos);
     assert(json(2700)=="null");
     m.rendered=64;
@@ -37,6 +39,7 @@ int main() {
     assert(json(1200).find("\"errors\":1")!=std::string::npos);
     assert(json(1200).find("\"monitor\":[0,0]")!=std::string::npos);
     assert(json(1200).find("\"queued\":0")!=std::string::npos);
+    assert(json(1200).find("\"bmwKind\":0")!=std::string::npos);
     ++wr->seq; ++status->seq;
     assert(json(1200)=="null");
     ++wr->seq; ++status->seq;
