@@ -63,3 +63,34 @@ check which resources the installed ARM side registers before considering
 a different native route. If front output survives muting slots 0–1,
 investigate downstream mixing. A discrete rear signal still needs a check
 of the remaining five channels.
+
+## What the first C2A byte can establish
+
+The Intel player filters its source table to ALLOCATED entries. For an
+active EQ update it prefers a type 2 or 4 entry and otherwise uses the
+last allocated entry. With none, the helper returns zero. The separate
+reset path sets zero and unknown sampling frequency. A stored property
+can lag a routing change. This narrows the source selection at the time
+of the update but cannot establish a live device or an ARM allocation.
+
+For the earlier 0142 control, all 14 BMW responses identified SrcNr 2.
+Two carried layout 0D. Twelve carried layout 02 and were followed by a
+local 0D report. The same source can describe two different program
+layouts. In 0144, the F3 "5.1 report queued" state on the screenshot
+requires an earlier accepted template with SrcNr 1 or a reset template
+with SrcNr 0. That UI cannot distinguish them. Its outgoing 1 was chosen
+by the application, so it is insufficient to infer the incoming number.
+
+Run `python scripts/inspect_surround.py logs.zip recording.json` with
+Python 3.9+ on the installer ZIP, knob.log, an ENET capture, or separate
+Statistics JSON files. No car connection is required. Each file is
+independent. Inputs retain their command-line order. BMW entries require
+a matching active source, known endpoints, a queued Get and a recognized
+player status within a second. TX rows are local sends. A missing row
+may mean a truncated log or a different template. Keep the originals.
+
+The Ls check looks for three or more consecutive APAC samples spanning
+at least one second with increasing block counters, stable error counts,
+only Ls above silence and matching monitor levels. It checks the sampled
+windows, not the time between them. The 60-second Ls control is appropriate.
+An output of "No continuous Ls control" leaves the result inconclusive.

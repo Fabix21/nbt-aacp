@@ -30,6 +30,8 @@ jobs:
         run: |
           sh scripts/test_surround.sh
           node scripts/test_surround_web.js
+          python3 -B scripts/test_audit_f3_routes.py
+          python3 -B scripts/test_inspect_surround.py
 
   build:
     needs: regression
