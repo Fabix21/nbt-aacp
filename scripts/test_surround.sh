@@ -2,7 +2,9 @@
 # Linux checks, no proprietary inputs. Run from the repository root.
 set -eu
 d=$(mktemp -d)
-trap 'rm -f "$d/menu" "$d/most" "$d/meter" "$d/rate" "$d/loss" "$d/gap" "$d/source"; rmdir "$d"' EXIT
+trap 'rm -f "$d/menu" "$d/most" "$d/meter" "$d/rate" "$d/loss" "$d/gap" "$d/source" "$d/map"; rmdir "$d"' EXIT
+g++ -std=c++11 -O2 -Wall -Wextra -Werror scripts/source-map/test.cpp -o "$d/map"
+"$d/map"
 knob=src/android_auto/knob
 for flags in '' '-DCP103_AUTO_EQ'; do
     g++ -std=c++11 $flags src/idrive/test_audio_source_host.cpp -o "$d/menu"

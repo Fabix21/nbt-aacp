@@ -94,3 +94,36 @@ at least one second with increasing block counters, stable error counts,
 only Ls above silence and matching monitor levels. It checks the sampled
 windows, not the time between them. The 60-second Ls control is appropriate.
 An output of "No continuous Ls control" leaves the result inconclusive.
+
+## Reading the configured source on the car
+
+The 2014 ARM AudioProcess reference resolves a connection through the
+216-entry CM table at 0x514AA4 (lookup at 0x2243B8). All three entries
+below point to the same sink descriptor at 0x4A79B4.
+
+| Connection | Entry | Source descriptor | ESource | DSI resource | Selector |
+|---|---|---|---|---|---|
+| 00F3 | 5152FC | 4A8128 | 88 | AuxInOE1 | 1 |
+| 00FC | 5153A4 | 4A79FC | 6C | AuxInHDD1 | 2 |
+| 00EA | 515224 | 4A6AA8 | 3B | AuxInHDD1 | 1 |
+
+Addresses and IDs are hexadecimal. At 0x213AAC the selected descriptor
+supplies the source key, name and selector. The plugin constructor at
+0x223830 retains them. Registration via 0x222C18 and 0x229CA4 uses a
+tag-2 resource. At 0x156AF4 the routing job checks the bandwidth of an
+existing connection. The allocation path at 0x157900 checks the width
+of a free socket. Changing the reported program layout alone provides
+no evidence that the underlying reservation changed.
+
+The [standalone reader](../scripts/source-map/README.md) subscribes only
+to 0x80000000 on DMMAudioManagement 1.0 and requests mapping 6 with
+a four-byte ESource (0x2283A0, 0x16D88C, 0x16D750). Handler 0x366588
+reads the configured resource. The response at 0x3EB498 has type 0x200.
+The writer chain 0x16C9F8 → 0x170C70 → 0x170C14 emits the key and tag.
+Tag 1 carries three bytes. Tag 2 uses 0x170EFC to write a counted string
+and a selector byte. Padding and event delivery still need checking on
+the vehicle. No setter or focus request is part of this test.
+
+The keys above are a hypothesis for the owner's firmware. Verify the
+00FC control first. Neither a matching response nor a queued C2A proves
+what the amplifier received. A timeout does not establish stereo.
