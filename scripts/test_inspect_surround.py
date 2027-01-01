@@ -5,7 +5,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
-from inspect_surround import events, inspect_file, rear_test
+from inspect_surround import events, inspect_file, rear_test, status_samples
 
 
 START = "0.010 [Surround] source=00F3 active=1 apac=1 amp22/02=0102 player24/50=2043 me=2033\n"
@@ -25,6 +25,23 @@ def recording():
 
 
 class Inspector(unittest.TestCase):
+    def test_matched_status_and_tx_are_independent(self):
+        data = recording()
+        self.assertEqual(list(status_samples(data)), [])
+        for row in data["samples"]:
+            row.update(bmwKind=1, bmwSrc=0, bmwLayout=2, bmwToAmp=0, bmwAgeMs=12000,
+                       queued=1, txSrc=1, nativeCC=13)
+        expected = ["00F3 BMW reset to client", "00F3 TX queued SrcNr=1 layout=0D"]
+        self.assertEqual(list(status_samples(data)), expected)
+        data["samples"][-1].update(bmwKind=2, bmwSrc=2, bmwLayout=2, bmwToAmp=1, queued=0, txSrc=0)
+        self.assertEqual(list(status_samples(data)), expected + ["00F3 BMW SrcNr=2 layout=02 to amp"])
+        for row in data["samples"]:
+            row.update(bmwKind=2, bmwSrc=True, txSrc=2, queued=1)
+        self.assertEqual(list(status_samples(data)), [])
+        for row in data["samples"]:
+            row.update(bmwSrc=1, queued=1, txSrc=1, playing=0)
+        self.assertEqual(list(status_samples(data)), [])
+
     def test_incoming_not_outgoing(self):
         rows = list(events(io.StringIO(START + GET + BMW + REPORT)))
         self.assertEqual(rows, ["0.490 00F3 BMW SrcNr=1 layout=02",

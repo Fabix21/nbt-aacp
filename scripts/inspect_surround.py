@@ -129,6 +129,38 @@ def rear_test(data):
     return " / ".join(f"{k}, span={v}ms" for k, v in spans.items()) or "No continuous Ls control"
 
 
+def status_samples(data):
+    """Distinct observations in a Statistics export. A TX never implies a BMW response."""
+    seen = set()
+    for row in data["samples"]:
+        if not isinstance(row, dict):
+            continue
+        route = row.get("source")
+        if route not in ("00F3", "00FC") or any(type(row.get(k)) is not int or row[k] != 1
+                                              for k in ("playing", "apac")):
+            continue
+        if type(row.get("ageMs")) is not int or not 0 <= row["ageMs"] <= 30000:
+            continue
+        observations = []
+        fields = [row.get(k) for k in ("bmwKind", "bmwSrc", "bmwLayout", "bmwToAmp", "bmwAgeMs")]
+        if all(type(x) is int for x in fields):
+            kind, src, layout, amp, age = fields
+            if amp in (0, 1) and 0 <= age < 2**32:
+                target = "amp" if amp else "client"
+                if kind == 1 and src == 0 and layout == 2:
+                    observations.append(f"{route} BMW reset to {target}")
+                elif kind == 2 and src in (1, 2) and layout in (2, 13):
+                    observations.append(f"{route} BMW SrcNr={src} layout={layout:02X} to {target}")
+        tx = row.get("txSrc")
+        if (type(row.get("queued")) is int and row["queued"] == 1 and
+                type(tx) is int and tx == (1 if route == "00F3" else 2)):
+            observations.append(f"{route} TX queued SrcNr={tx} layout=0D")
+        for item in observations:
+            if item not in seen:
+                seen.add(item)
+                yield item
+
+
 def inspect_file(path):
     limit = 32 * 1024 * 1024
     if path.suffix.lower() == ".zip":
@@ -143,7 +175,9 @@ def inspect_file(path):
     else:
         with path.open(encoding="utf-8-sig", errors="replace") as stream:
             if path.suffix.lower() == ".json":
-                yield rear_test(json.load(stream))
+                data = json.load(stream)
+                yield rear_test(data)
+                yield from status_samples(data)
             else:
                 yield from events(stream)
 
