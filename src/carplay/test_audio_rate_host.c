@@ -644,6 +644,57 @@ static void prompt_rate_checks(void)
 
 #ifdef CP103_FC_DIAG
 #ifdef CP103_AUTO_EQ
+static void fc_levels_check(void)
+{
+    static short block[8*13500];
+    int i;
+    fresh(MULTI_RATE);
+    g_opt.aux_source=0xfc;
+    g_duck_percent=25;
+    buffered_gain=1;
+    for(i=0;i<12000;i++) q_push(&g_q[Q_PROMPT],0,0);
+    for(i=0;i<8*12000;i++) block[i]=4000;
+    fc_format=65;
+    mix_buffered(block,12000,0);
+    check(block[8*11999+2]==4000 && block[8*11999+7]==4000 && fc_format==65,
+          "00FC silent navigation leaves media and APAC detection alone");
+    for(i=0;i<13500;i++) q_push(&g_q[Q_PROMPT],i<1200?4000:0,i<1200?-4000:0);
+    for(i=0;i<8*13500;i++) block[i]=4000;
+    mix_buffered(block,13500,0);
+    check(block[8*1100+2]==3000 && block[8*1100+3]==-1000 && block[8*1100+7]==1000,
+          "00FC navigation halved on top of ducked media, LFE carries only music");
+    check(block[8*2000+7]==1000 && block[8*11999+7]>3800 && block[8*13499+7]==4000,
+          "00FC short gap holds attenuation, silent tail releases it");
+    check(meter.mediaPeak==4000 && meter.navPeak==4000 && meter.pcm.duckPct==100,
+          "00FC input levels measured before duck and prompt trim");
+    memset(block,0,sizeof block);
+    q_push(&g_q[Q_VOICE],500,-500);
+    q_push(&g_q[Q_PROMPT],1000,-1000);
+    mix_buffered(block,1,0);
+    check(block[0]==1000 && block[2]==1000 && block[3]==-1000,"00FC voice is separate from navigation");
+    g_calls=1;
+    q_push(&g_q[Q_VOICE],500,-500);
+    block[2]=block[7]=1000;
+    mix_buffered(block,1,0);
+    check(block[2]==500 && !block[7],"00FC calls still mute music and keep voice");
+    g_calls=0;
+    g_gain_q12=2048;
+    q_push(&g_q[Q_PROMPT],4000,-4000);
+    memset(block,0,8*sizeof(short));
+    mix_buffered(block,1,0);
+    check(block[2]==1000 && block[3]==-1000,"00FC negative music gain also attenuates navigation");
+    buffered_gain=1;
+    g_gain_q12=8173;
+    block[2]=30000; block[5]=-15000;
+    mix_buffered(block,1,0);
+    check(block[2]>=32000 && abs(block[2]+2*block[5])<=1,"00FC positive gain limits all six channels together");
+    for(i=0;i<8*12000;i++) block[i]=1000;
+    mix_buffered(block,12000,0);
+    check(block[8*11999+7]==1995,"00FC limiter releases to selected gain");
+    g_gain_q12=4096;
+    g_opt.aux_source=0;
+}
+
 static void f3_isolation_check(void)
 {
     unsigned i;
@@ -856,6 +907,7 @@ int main(void)
     buffered_prompt_check();
 #ifdef CP103_AUTO_EQ
     f3_isolation_check();
+    fc_levels_check();
 #endif
 #endif
 

@@ -12,6 +12,10 @@ ctx.Stats_Surround({format:65,source:"00FC",blocks:123,peak:[32768,0,0,0,0,0],pl
 assert.match(elements.surroundSource.textContent,/APAC 5\.1/);
 assert.match(elements.surroundEq.textContent,/queued/);
 assert.equal(vm.runInContext("surroundMeters[0].value",ctx),60);
+ctx.Stats_Surround({format:1,source:"00FC",blocks:123,peak:[],mediaPeak:16384,navPeak:8192,gainQ12:4096,duckPct:25,speech:1});
+assert.match(elements.surroundSource.textContent,/Music -6.*Nav -12.*gain 0 dB.*25%.*speech/);
+ctx.Stats_AudioSample({source:"00FC",navPeak:13000,mediaPeak:8200,duckPct:25},0);
+assert.equal(JSON.parse(ctx.Stats_AudioExport(0)).samples[0].navPeak,13000);
 ctx.Stats_Surround({format:65,source:"00F3",blocks:124,peak:[0,0,0,0,1000,0],
     monitor:[0,0],isolated:1,playing:1,queued:1,rejected:0});
 assert.match(elements.surroundSource.textContent,/mixer/i);

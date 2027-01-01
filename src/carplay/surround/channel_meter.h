@@ -6,6 +6,7 @@
 struct surround_meter {
     struct surround_pcm pcm;
     uint32_t peak[8];
+    uint32_t mediaPeak, navPeak, inputAt;
     unsigned isolated;
     int rendered;
 };
@@ -43,6 +44,20 @@ static inline void surround_block(struct surround_meter *m,struct fc_apac_live *
     s->isolated=isolated;
     s->format=mode;
     s->source=src;
+    /* Pre-gain input peaks on buffered 00FC only. Hold these through short
+     * prompt/format transitions so a browser poll can see a brief alert. */
+    if(src!=0xfc || failed || m->rendered<0) {
+        s->mediaPeak=s->navPeak=s->gainQ12=s->duckPct=s->speech=0;
+        m->inputAt=0;
+    } else {
+        if(!m->inputAt || now-m->inputAt>=1000) {
+            s->mediaPeak=s->navPeak=0;
+            m->inputAt=now;
+        }
+        if(m->mediaPeak>s->mediaPeak) s->mediaPeak=m->mediaPeak;
+        if(m->navPeak>s->navPeak) s->navPeak=m->navPeak;
+    }
+    m->mediaPeak=m->navPeak=0;
     if(!failed && mode!=1) for(j=0;j<6;j++)
         if(m->peak[j]>s->peak[j]) s->peak[j]=m->peak[j];
     if(!failed && mode!=1) for(j=0;j<2;j++)

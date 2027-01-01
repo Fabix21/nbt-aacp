@@ -285,6 +285,8 @@ int airplay_replay_test(void)
     puts("CP103 A2I isolated PCM 6/6 C,L,R,Ls,Rs,LFE -> 4,2,3,5,6,7 OK");
     VERIFY(transact(s,"POST","/command",speech_event(1),&reply)==200 && replay_voice(1));
     VERIFY(transact(s,"POST","/command",speech_event(0),&reply)==200 && replay_voice(2));
+    VERIFY(transact(s,"POST","/command",speech_event(2),&reply)==200 && replay_voice(1));
+    VERIFY(transact(s,"POST","/command",speech_event(-1),&reply)==200 && replay_voice(2));
     VERIFY(replay_voice(3) && replay_voice(4) && replay_voice(5) && replay_voice(6));
     puts("CP103 Siri, navigation, voice, call mute and recovery OK");
     VERIFY(transact(s,"GETANCHOR","/",NULL,&reply)==200 && bp_num_or(reply,"mediaTimeScale",0)==48000);

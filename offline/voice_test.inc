@@ -31,7 +31,8 @@ int replay_voice(int stage)
     }
     for(j=2;j<8;j++){
         int expected=stage==5?0:stage==0 || stage==2 || stage==6?4000:1000;
-        if((stage==3 || stage==4) && j<4)expected+=(j-1)*1000;
+        if((stage==3 || stage==4) && j<4)
+            expected+=(j-1)*(stage==3 && g_opt.aux_source==0xfc ? 500 : 1000);
         if(b[255*8+j]!=expected)return 0;
     }
     return 1;

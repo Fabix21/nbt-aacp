@@ -1695,13 +1695,45 @@ static void rs_fill(struct rate_step* rs, void (*mix)(short*, unsigned), unsigne
 /* The CP103 profile is L R C Ls Rs LFE on 2..7.
  * The voice and prompt queues stay in the original 44.1 kHz mixer. */
 static double buffered_gain=1;
+/* Music Collection. Only the alternate stream (101) is trimmed.
+ * The voice queue, Siri sessions, calls and the radio output are independent. */
+static unsigned fc_nav_hold;
+static double fc_limit=1;
+static int fc_prompts(int *l,int *r,int speech,int gain)
+{
+    int vl=0,vr=0;
+    int nav=q_take(&g_q[Q_PROMPT],l,r),voice=q_take(&g_q[Q_VOICE],&vl,&vr);
+    if(speech || g_calls) fc_nav_hold=0;
+    else if(nav) {
+        unsigned peak=(unsigned)(abs(*l)>abs(*r)?abs(*l):abs(*r));
+#ifdef CP103_AUTO_EQ
+        if(peak>meter.navPeak) meter.navPeak=peak;
+#endif
+        /* Don't keep the music ducked for a stream of zero samples.
+         * Bridge syllables for 100 ms before the normal release ramp. */
+        if(peak>16) fc_nav_hold=MULTI_RATE/10;
+        else if(fc_nav_hold) --fc_nav_hold;
+        nav=fc_nav_hold!=0;
+        if(gain>4096) gain=4096;
+        *l=*l*gain/8192;
+        *r=*r*gain/8192;
+    } else fc_nav_hold=0;
+    *l+=vl;
+    *r+=vr;
+    return nav || voice;
+}
+
 static void mix_buffered(short *o,unsigned frames,int speech)
 {
     unsigned i,j;
     int isolate=0;
+    const int fc=g_opt.aux_source==0xfc;
+    const int gain=g_gain_q12;
     pthread_mutex_lock(&g_m);
+    if(!fc || g_elsewhere) fc_nav_hold=0;
+    if(!fc || gain<=4096) fc_limit=1;
 #ifdef CP103_AUTO_EQ
-    if (g_calls || speech || g_q[Q_PROMPT].count || g_q[Q_VOICE].count)
+    if (g_calls || speech || (!fc && g_q[Q_PROMPT].count) || g_q[Q_VOICE].count)
         fc_format=1; /* interrupted, not a clean media block */
     isolate=g_opt.aux_source==0xf3 && g_opt.f3_51==NBT_F3_SLOTS_ONLY &&
             (fc_format==65 || fc_format==66);
@@ -1709,7 +1741,10 @@ static void mix_buffered(short *o,unsigned frames,int speech)
 #endif
     for(i=0;i<frames;i++,o+=8){
         int l=0,r=0,v;
-        int prompt=!g_elsewhere && q_take_prompts(&l,&r);
+        int prompt=!g_elsewhere && (fc ? fc_prompts(&l,&r,speech,gain) : q_take_prompts(&l,&r));
+#ifdef CP103_AUTO_EQ
+        if(fc && prompt) fc_format=1;
+#endif
         /* Match upstream navigation volume on the six discrete channels.
          * Keep the existing speech session attenuation and call mute. */
         double target=g_calls?0.0:speech?0.25:prompt?g_duck_percent/100.0:1.0;
@@ -1721,8 +1756,29 @@ static void mix_buffered(short *o,unsigned frames,int speech)
             buffered_gain+=1.0/8820;
             if(buffered_gain>target) buffered_gain=target;
         }
+        double scale=buffered_gain*gain/4096.0;
+        if(fc) {
+            unsigned peak=0;
+            for(j=2;j<8;j++) {
+                unsigned a=(unsigned)abs((int)o[j]);
+                if(a>peak) peak=a;
+            }
+#ifdef CP103_AUTO_EQ
+            if(peak>meter.mediaPeak) meter.mediaPeak=peak;
+#endif
+            /* Positive Audio gain used to clip each channel independently.
+             * Link the six music channels and reserve room for the front pair. */
+            if(gain>4096) {
+                int room=32767-(abs(l)>abs(r)?abs(l):abs(r));
+                if(room<0) room=0;
+                fc_limit+=1.0/8820;
+                if(fc_limit>1) fc_limit=1;
+                if(peak*scale*fc_limit>room) fc_limit=room/(peak*scale);
+                scale*=fc_limit;
+            }
+        }
         for(j=2;j<8;j++){
-            v=(int)(o[j]*buffered_gain*g_gain_q12/4096.0);
+            v=(int)(o[j]*scale);
             clamp(&v);
             o[j]=(short)v;
         }
@@ -1732,6 +1788,13 @@ static void mix_buffered(short *o,unsigned frames,int speech)
         v=o[2]+l;clamp(&v);o[2]=(short)v;
         v=o[3]+r;clamp(&v);o[3]=(short)v;
     }
+#ifdef CP103_AUTO_EQ
+    if(fc) {
+        meter.pcm.gainQ12=(unsigned)gain;
+        meter.pcm.duckPct=(unsigned)(buffered_gain*100+0.5);
+        meter.pcm.speech=(unsigned)speech;
+    }
+#endif
     pthread_mutex_unlock(&g_m);
 }
 #endif

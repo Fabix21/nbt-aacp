@@ -143,7 +143,8 @@ function Stats_AudioSample(d, now = Date.now()) {
         row.source = d.source;
         const number = n => Number.isInteger(n) ? n : null;
         for (const key of ["format","blocks","partial","errors","playing","apac","nativeCC","queued","rejected","isolated",
-                           "bmwKind","bmwSrc","bmwLayout","bmwAgeMs","txSrc","bmwToAmp"])
+                           "bmwKind","bmwSrc","bmwLayout","bmwAgeMs","txSrc","bmwToAmp",
+                           "mediaPeak","navPeak","gainQ12","duckPct","speech"])
             row[key] = number(d[key]);
         for (const key of ["amp","player","hdd","oe"])
             row[key] = typeof d[key] === "string" && /^[0-9A-F]{4}$/.test(d[key]) ? d[key] : null;
@@ -181,6 +182,13 @@ function Stats_Surround(d) {
     document.getElementById("surroundSource").textContent = d
         ? d.source + " · " + (fmt[d.format] || "Unknown") + input + output
         : "Waiting for 00FC or F3 (5.1 test)";
+    if (d && d.source === "00FC" && d.gainQ12 > 0) {
+        const peak = v => v > 0 ? Math.round(20 * Math.log10(v / 32768)) + " dBFS" : "—";
+        document.getElementById("surroundSource").textContent +=
+            " · Input peaks · Music " + peak(d.mediaPeak) + " · Nav " + peak(d.navPeak) +
+            " · Set gain " + Math.round(20 * Math.log10(d.gainQ12 / 4096)) + " dB" +
+            " · Music level " + d.duckPct + "%" + (d.speech ? " · speech" : "");
+    }
     const address = value => !value || value === "0000" ? "—" : value;
     const monitor = d && d.blocks && d.monitor && d.format && d.format !== 1;
     document.getElementById("surroundMonitor").textContent = monitor

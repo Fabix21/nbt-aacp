@@ -2509,7 +2509,9 @@ static void handle(struct session* s, const struct request* q, struct response* 
             for(i=0;states && states->type==BP_ARRAY && i<states->n;i++) {
                 const struct bp *v=states->items[i];
                 long long mode=bp_num_or(v,"speechMode",-1);
-                if(bp_num_or(v,"appStateID",-1)==1 && mode>=0) {
+                /* Match handle_command. The phone also sends -1 when idle.
+                 * A partial update for a different app must not clear Siri. */
+                if(bp_num_or(v,"appStateID",-1)==1) {
                     pthread_mutex_lock(&g_clock);
                     s->speech_active=(mode==1 || mode==2);
                     pthread_mutex_unlock(&g_clock);

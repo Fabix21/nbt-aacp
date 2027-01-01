@@ -14,12 +14,14 @@ int main() {
     int16_t block[256*8]={};
     const int16_t slots[8]={100,101,-32768,-1,42,66,77,88};
     memcpy(block,slots,sizeof slots);
+    m.mediaPeak=2345; m.navPeak=12345; m.pcm.gainQ12=4096; m.pcm.duckPct=25;
     surround_measure(&m,block,256,65);
     surround_block(&m,wr,1000,0xfc,65,256,0);
     surround_eq e={1000,0xfc,0x102,0x2045,1,1,2,1,0,0x2045,0x1046,2,1,2,590,2,1};
     surround_publish(&status->seq,&status->eq,&e,sizeof e);
     using surround_stats::json;
     std::string s=json(1050);
+    assert(s.find("\"mediaPeak\":2345,\"navPeak\":12345,\"gainQ12\":4096,\"duckPct\":25")!=std::string::npos);
     assert(s.find("\"peak\":[32768,1,42,88,66,77]")!=std::string::npos);
     assert(s.find("\"monitor\":[100,101]")!=std::string::npos);
     assert(s.find("\"amp\":\"0102\"")!=std::string::npos);
@@ -34,6 +36,7 @@ int main() {
     assert(json(1100).find("\"peak\":[0,0,0,0,0,0]")!=std::string::npos);
     assert(json(1100).find("\"monitor\":[0,0]")!=std::string::npos);
     assert(json(1100).find("\"partial\":1")!=std::string::npos);
+    assert(json(1100).find("\"navPeak\":12345")!=std::string::npos);
     // Error counters survive a dropped block, monitor peaks do not.
     surround_block(&m,wr,1200,0xf3,65,256,1);
     assert(json(1200).find("\"errors\":1")!=std::string::npos);
@@ -49,6 +52,7 @@ int main() {
     surround_measure(&m,block,256,65);
     surround_block(&m,wr,1250,0xf3,65,256,0);
     assert(json(1250).find("\"monitor\":[0,0],\"isolated\":1")!=std::string::npos);
+    assert(json(1250).find("\"navPeak\":0")!=std::string::npos);
     block[0]=123;
     surround_measure(&m,block,256,65);
     surround_block(&m,wr,1260,0xfc,65,256,0);
