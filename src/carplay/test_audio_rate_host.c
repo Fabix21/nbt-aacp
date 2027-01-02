@@ -29,8 +29,7 @@ long long ms_now(void) { return g_clock; }
 void sleep_ms(unsigned ms) { g_clock += ms; }
 int file_read(const char* path, void* buf, unsigned size) { (void)path; (void)buf; (void)size; return -1; }
 void flag_clear(const char* path) { (void)path; }
-static unsigned opened;
-void flag_set(const char* path, const char* text) { (void)text; if(!strcmp(path,OUT_OPEN_FLAG)) ++opened; }
+void flag_set(const char* path, const char* text) { (void)path; (void)text; }
 unsigned get16(const unsigned char* p) { return (unsigned)(p[0] << 8 | p[1]); }
 unsigned get32(const unsigned char* p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
 void put16le(unsigned char* p, unsigned v) { p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); }
@@ -526,7 +525,6 @@ static void fake_mix(short* o, unsigned frames)
 static uint32_t g_flags[3];
 static unsigned g_writes;
 static int dev_ready(void* h) { (void)h; return 0; }
-static int dev_refused(void* h) { (void)h; return -1; }
 static int dev_buffer(void* h, void** b, size_t* n)
 {
     static short pkg[2048];
@@ -760,16 +758,6 @@ static void f3_isolation_check(void)
         live.last=(uint32_t)g_clock-10;
         check(pump(&g_main,fill_multi)==1 && live.pcm.format==100 && !live.last,
               "Realtime fallback clears APAC heartbeat on the first stereo write");
-        g_opt.f3_51=NBT_F3_WIDE;
-        g_main.primed=g_writes=opened=0;
-        g_a2i.start=dev_refused;
-        check(pump(&g_main,silence)==1 && !opened && pump(&g_main,silence)<0 && !opened,
-              "F3 wide: failed Start does not signal a ready output");
-        g_main.primed=g_writes=0;
-        g_a2i.start=dev_ready;
-        check(pump(&g_main,silence)==1 && !opened && pump(&g_main,silence)==1 && opened==1 &&
-              g_flags[0]==0xb0c00800u && g_flags[1]==0xb0c00800u,
-              "F3 wide: ready only after both layout writes and successful Start");
         fc_output=NULL;
     }
     g_opt.f3_51=0;

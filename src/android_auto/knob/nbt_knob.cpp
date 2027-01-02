@@ -133,7 +133,6 @@
 #include "source_restore.hpp"
 #ifdef CP103_AUTO_EQ
 #include "fc_gap.hpp"
-#include "f3_wide.hpp"
 #endif
 #include "motion_feed.hpp"
 #include "bt_start.hpp"
@@ -695,123 +694,8 @@ pthread_mutex_t g_outWantMx = PTHREAD_MUTEX_INITIALIZER;
 long long g_auxPendingSince = 0;
 long long g_outWantSince = 0;
 bool requestSourceNow(nbt::most::Client& most, unsigned source);
-#ifdef CP103_AUTO_EQ
-bool fcMusicPlaying();
-namespace wide {
-// One private connection per knob lifetime, opened only for an ordinary
-// pending F3 start. All mapping sends run on its own DSI connection thread.
-// The MOST, telephone and audio threads never sleep for this experiment.
-nbt::DsiClient client;
-f3wide::Plan plan;
-enum Phase { Idle, Reading, Setting, Ready, Building, Restore, Finished };
-Phase phase=Idle; // guarded by g_outWantMx, including cancellation from C03
-bool enabled=false, freeRoute=false, inCallback=false;
-long long began=0;
-unsigned handle=0;
-bool eligible() {
-    return enabled && freeRoute && g_auxPendingSince && g_auxSource==0xf3 &&
-           fcMusicPlaying() && access(kOutOpen,F_OK)==0;
-}
-void cancel() {
-    if(phase==Reading) phase=Finished;
-    if(phase==Setting || phase==Ready || phase==Building) phase=Restore;
-}
-void attached(nbt::DsiClient *c,void*) {
-    pthread_mutex_lock(&g_outWantMx);
-    if(phase==Reading && (!c->setNotification(f3wide::mapping) || !c->setNotification(f3wide::status) ||
-        !c->sendRequest(6,f3wide::query(0x88)) || !c->sendRequest(6,f3wide::query(0x6c)))) cancel();
-    pthread_mutex_unlock(&g_outWantMx);
-}
-void data(nbt::DsiClient *c,uint32_t type,uint32_t id,uint32_t,const uint8_t *p,uint32_t n,void*) {
-    if(type!=0x200 || !p) return;
-    if(id==f3wide::status && n==4) {
-        printf("[F3 wide] registration status=%u (not allocation)\n",source_map::word(p));
-        return;
-    }
-    if(id!=f3wide::mapping) return;
-    source_map::Mapping row={};
-    const bool valid=row.decode(p,n) && row.kind==2;
-    pthread_mutex_lock(&g_outWantMx);
-    if(valid && source_map::word(p)==0x88 && !strcmp(row.name,"AuxInOE1"))
-        printf("[F3 wide] %s OE1 selector=%u\n",phase==Reading ? "initial" : "readback",row.selector);
-    if(phase!=Reading || !eligible() || nowMs()-began>=800 || !plan.observe(p,n)) {
-        if(phase==Reading) {
-            printf("[F3 wide] unexpected mapping or expired start, no write\n");
-            cancel();
-        }
-        pthread_mutex_unlock(&g_outWantMx);
-        return;
-    }
-    if(!plan.ready()) { pthread_mutex_unlock(&g_outWantMx); return; }
-    // Keep ownership of restoration in this callback even if the manager
-    // never replies. Replies to the ordered reads are logged after return.
-    inCallback=true;
-    phase=Setting;
-    pthread_mutex_unlock(&g_outWantMx);
-    const bool attempted=c->sendRequest(0,plan.wide());
-    printf("[F3 wide] temporary OE1 selector=2 attempted=%d, HDD unchanged\n",attempted);
-    if(attempted) c->sendRequest(6,f3wide::query(0x88));
-    const long long sent=nowMs();
-    for(unsigned i=0;attempted && i<160;i++) {
-        pthread_mutex_lock(&g_outWantMx);
-        const long long elapsed=nowMs()-sent;
-        if(g_stop || elapsed>=1500 || ((phase==Setting || phase==Ready) && !eligible())) cancel();
-        if(phase==Setting && elapsed>=100) phase=Ready;
-        const bool done=phase==Restore;
-        pthread_mutex_unlock(&g_outWantMx);
-        if(done) break;
-        usleep(10000);
-    }
-    const bool restored=c->sendRequest(0,plan.original);
-    const bool read=c->sendRequest(6,f3wide::query(0x88));
-    printf("[F3 wide] restore OE1 selector=1 attempted=%d read=%d, check last readback\n",restored,read);
-    pthread_mutex_lock(&g_outWantMx);
-    phase=Finished;
-    inCallback=false;
-    pthread_mutex_unlock(&g_outWantMx);
-}
-// Called only by the main loop, under g_outWantMx, after A2I Start.
-bool defer(long long now) {
-    if(!enabled || phase==Finished) return false;
-    if(phase==Idle) {
-        if(!eligible() || now-g_auxPendingSince>1700) {
-            printf("[F3 wide] skip: no eligible fresh F3 music start\n");
-            return false;
-        }
-        began=now;
-        phase=Reading;
-        client.setQuiet(true);
-        client.setCallbacks(attached,data,NULL);
-        if(!client.open("DMMAudioManagement","AudioManagement",1,0)) cancel();
-        printf("[F3 wide] audio ready, checking source mappings\n");
-    }
-    if(phase==Reading && now-began>=800) {
-        printf("[F3 wide] mapping timeout, normal F3\n");
-        cancel();
-    }
-    if(phase==Ready && eligible()) {
-        phase=Building;
-        return false;
-    }
-    return phase!=Finished;
-}
-void stop() {
-    for(unsigned i=0;i<50;++i) {
-        pthread_mutex_lock(&g_outWantMx);
-        cancel();
-        const bool busy=inCallback;
-        pthread_mutex_unlock(&g_outWantMx);
-        if(!busy) break;
-        usleep(10000);
-    }
-}
-}
-#endif
 void clearOutWant() {
     pthread_mutex_lock(&g_outWantMx);
-#ifdef CP103_AUTO_EQ
-    wide::cancel();
-#endif
     const bool had = g_auxPendingSince != 0 || g_outWantSince != 0;
     g_auxPendingSince = 0;
     g_outWantSince = 0;
@@ -828,11 +712,7 @@ bool requestSource(nbt::most::Client& most, unsigned source) {
         if (FILE* f = fopen(kOutWant, "w")) fclose(f);
         pthread_mutex_lock(&g_outWantMx);
         g_outWantSince = nowMs();
-        bool pending=access(kOutOpen, F_OK)!=0;
-#ifdef CP103_AUTO_EQ
-        if(wide::enabled && wide::phase!=wide::Finished) pending=true;
-#endif
-        if (pending) {
+        if (access(kOutOpen, F_OK) != 0) {
             const bool first = g_auxPendingSince == 0;
             if (first) g_auxPendingSince = g_outWantSince;
             pthread_mutex_unlock(&g_outWantMx);
@@ -852,12 +732,6 @@ void auxPendingIfNeeded(nbt::most::Client& most) {
     pthread_mutex_lock(&g_outWantMx);
     if (g_auxPendingSince) {
         open = access(kOutOpen, F_OK) == 0;
-#ifdef CP103_AUTO_EQ
-        if(wide::enabled && open && now-g_auxPendingSince<3000 && wide::defer(now)) {
-            pthread_mutex_unlock(&g_outWantMx);
-            return;
-        }
-#endif
         if (open || now - g_auxPendingSince >= 3000) {
             g_auxPendingSince = 0;
             fire = true;
@@ -878,17 +752,6 @@ bool requestSourceNow(nbt::most::Client& most, unsigned source) {
     g_ourSourceRequestMs = nowMs();
     if (source == g_auxSource && g_lastSource != (int)g_auxSource) g_sourceBeforeOurSwitch = g_lastSource;
     const unsigned handle = connectionCmd(most, 0x053, source);
-#ifdef CP103_AUTO_EQ
-    if(wide::enabled && source==0xf3) {
-        pthread_mutex_lock(&g_outWantMx);
-        if(wide::phase==wide::Building) {
-            wide::handle=handle;
-            if(!handle) wide::cancel();
-            printf("[F3 wide] build 00F3 handle=%04X\n",handle);
-        }
-        pthread_mutex_unlock(&g_outWantMx);
-    }
-#endif
     printf("[Source] switch to %02X requested (handle %04X): %s\n", source, handle, handle ? "sent" : "FAILED");
     if (handle && source == g_auxSource && isUsbAux(g_auxSource)) {
         pthread_mutex_lock(&g_auxAskMx);
@@ -957,13 +820,6 @@ void onSourceResult(const nbt::most::View& m, void*) {
     for (size_t i = 2; i < m.len && i < 8; ++i) printf(" %02x", m.data[i]);
     printf("\n");
     if (m.fkt == 0x053 && handle != g_promptHandle) {
-#ifdef CP103_AUTO_EQ
-        if(wide::enabled && m.op==0x9) {
-            pthread_mutex_lock(&g_outWantMx);
-            if(handle==wide::handle) wide::cancel();
-            pthread_mutex_unlock(&g_outWantMx);
-        }
-#endif
         pthread_mutex_lock(&g_restoreMx);
         srest::answer(g_restore, m.op == 0xD, m.len > 2 ? m.data[2] : -1, nowMs());
         pthread_mutex_unlock(&g_restoreMx);
@@ -3061,13 +2917,6 @@ void onSource(const nbt::most::View& m, void*) {
     callState(call, interrupting);
 #ifdef CP103_AUTO_EQ
     const fcgap::Action gap=g_fcRecovery ? fcTable(m,s,aux) : fcgap::Keep;
-    if(wide::enabled) {
-        pthread_mutex_lock(&g_outWantMx);
-        wide::freeRoute=m.src==0x100e && m.fblock==3 && !m.inst && m.op==0x0c &&
-            aux<0 && !m.data[0] && !m.data[1] && m.len<=26 && (m.len-2)%3==0;
-        if(!wide::freeRoute) wide::cancel();
-        pthread_mutex_unlock(&g_outWantMx);
-    }
 #endif
     if (s == g_lastSource) return;                        // the same status once per receiver
     const int prev = g_lastSource;
@@ -5247,8 +5096,6 @@ int main(int argc, char** argv) {
     surround::route.f3=g_auxSource==0xf3 && surround_f3_mode(getenv(NBT_F3_ENV))!=NBT_F3_DEFAULT;
     const bool autoEq=!trace && sends.empty() && surround_eq_source(g_auxSource,surround::route.f3);
     g_fcRecovery=autoEq && g_auxSource==0xfc && g_playAux && g_auxPause && g_auxResume;
-    wide::enabled=autoEq && g_auxSource==0xf3 && surround_f3_mode(getenv(NBT_F3_ENV))==NBT_F3_WIDE;
-    surround::route.wide=wide::enabled;
     if (autoEq) surround::open_status();
     needTap=needTap || autoEq;
 #endif
@@ -5387,7 +5234,6 @@ int main(int argc, char** argv) {
     if (!trace) unlink(kOutWant);
 #ifdef CP103_AUTO_EQ
     if (autoEq) { surround::poll(most,(uint32_t)nowMs(),false); surround::close_status(); }
-    if (wide::enabled) wide::stop();
 #endif
     if (g_promptBuilt) { connectionCmd(most, 0x054, g_promptConn); unlink(kPromptReady); usleep(200000); }
     if (subscribed) { sourceNotification(most, false); usleep(200000); }

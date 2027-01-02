@@ -1094,10 +1094,6 @@ static int factory_out(const struct out *o)
 {
     return o == &g_main && o->multich && main_factory();
 }
-static int f3_wide_init(void)
-{
-    return cp_f3_multichannel() && g_opt.f3_51==NBT_F3_WIDE;
-}
 static int g_elsewhere, g_ready;   /* prompts to the prompt output / b8 is built; under g_m */
 static double g_duck = 1.0;
 /* "Music volume during navigation" (nav-volume in the package, percent, none = 25; read by audio_gain_poll) */
@@ -1578,10 +1574,6 @@ static int pump(struct out* o, void (*fill)(short*, unsigned))
             say("audio: main factory A2I start rc=%d (after 2 writes, flags 0x%08x)", r, flags);
             if (r)
                 return -1;
-            if (f3_wide_init()) {
-                flag_set(OUT_OPEN_FLAG, g_main.endpoint);
-                say("[F3 wide] A2I ready after two layout writes and Start");
-            }
         }
 #ifdef CP103_AUTO_EQ
         if (o == &g_main && fc_output) {
@@ -1883,7 +1875,7 @@ static void* main_thread(void* arg)
                 g_media_cut = 0;
                 pthread_mutex_unlock(&g_m);
                 if (out_open(&g_main) == 0) {
-                    if (!f3_wide_init()) flag_set(OUT_OPEN_FLAG, g_main.endpoint);
+                    flag_set(OUT_OPEN_FLAG, g_main.endpoint);
                     say("audio: main output opened on demand (f3 active/requested)");
                 } else {
                     retry_open = now + 250;

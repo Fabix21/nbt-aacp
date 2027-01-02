@@ -165,8 +165,8 @@ jobs:
           $notes = Join-Path $env:RUNNER_TEMP 'surround-release.md'
           @(
             "Revision $env:CP_REVISION from $env:GITHUB_SHA. Test in the vehicle."
-            "Automatic C2A on Music Collection (00FC), optional F3 (5.1 test). Automatic stays unchanged."
-            "F3 still needs vehicle confirmation. No automatic C2A on USB, USB2 or DVD."
+            "For CarPlay 5.1 select Music Collection (00FC) in Settings > Sound > Playback method, then restart NBT."
+            "5.1 was tested in one F32. Results on other cars are not yet confirmed."
             "Open Statistics for the six channel meters and downloadable WAV."
             ""
             "### Recent changes"

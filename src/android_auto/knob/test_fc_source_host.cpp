@@ -22,37 +22,21 @@ static FILE* localOpen(const char* path,const char* mode) { return fopen(localFi
 static int localAccess(const char* path,int mode) { return access(localFile(path),mode); }
 static int localUnlink(const char* path) { return unlink(localFile(path)); }
 static int builds;
-static unsigned target=0xfc;
-static bool simulate=false;
-static int fakeSleep(unsigned micros);
-static std::vector<std::vector<uint8_t> > writes, reads;
 namespace nbt {
 DsiClient::DsiClient() {}
-bool DsiClient::open(const char* iface,const char* role,int a,int b) {
-    assert(!strcmp(iface,"DMMAudioManagement") && !strcmp(role,"AudioManagement") && a==1 && !b);
-    return true;
-}
-void DsiClient::setCallbacks(AttachedCb a,DataCb d,void* u) { assert(a && d && !u); }
-bool DsiClient::setNotification(uint32_t id) { assert(id==0x80000000u || id==0x80000002u); return true; }
-bool DsiClient::sendRequest(uint32_t id,const std::vector<uint8_t>& v) {
-    if(id==6) { assert(v.size()==4); reads.push_back(v); }
-    else { assert(!id && v[0]==0x88); writes.push_back(v); }
-    return true;
-}
 namespace most {
 Client::Client() {}
 LinkState Client::state() const { return kUp; }
 unsigned Client::deviceId() const { return 0x2033; }
 bool Client::send(const Msg& m) {
     assert(m.dst==0x100e && m.fblock==3 && !m.inst && m.fkt==0x053 && m.opType==6);
-    assert(m.data.size()==4 && !m.data[2] && m.data[3]==target);
+    assert(m.data.size()==4 && !m.data[2] && m.data[3]==0xfc);
     ++builds;
     return true;
 }
 }}
 #define main unused_knob_main
 #define clock_gettime fakeClock
-#define usleep fakeSleep
 #define fopen localOpen
 #define access localAccess
 #define unlink localUnlink
@@ -65,7 +49,6 @@ bool Client::send(const Msg& m) {
 #undef unlink
 #undef opendir
 #undef clock_gettime
-#undef usleep
 #undef printf
 
 static void file(const char* name,const char* text) {
@@ -79,49 +62,6 @@ static void status(long long ms, int source) {
     v.src=0x100e; v.fblock=3; v.fkt=0xc03; v.op=12;
     v.len=source<0 ? 2 : 5; v.data=bytes;
     onSource(v,NULL);
-}
-static nbt::most::Client *bus;
-static int scenario;
-static int fakeSleep(unsigned micros) {
-    tick+=micros/1000;
-    if(!simulate) return 0;
-    if(scenario==1 && tick>=wide::began+40) clearOutWant();
-    auxPendingIfNeeded(*bus);
-    if(wide::phase==wide::Building && scenario==0) status(tick,0xf3);
-    return 0;
-}
-static void wideChecks(nbt::most::Client& most) {
-    const std::vector<uint8_t> oe={0x88,0,0,0,2,0,0,0,9,0,0,0,'A','u','x','I','n','O','E','1',0,1};
-    const std::vector<uint8_t> hd={0x6c,0,0,0,2,0,0,0,10,0,0,0,'A','u','x','I','n','H','D','D','1',0,0,0,2,0,0,0};
-    target=g_auxSource=0xf3;
-    bus=&most; g_fcRecovery=false; wide::enabled=true;
-    for(scenario=0;scenario<6;++scenario) {
-        wide::phase=wide::Idle; wide::plan=f3wide::Plan();
-        writes.clear(); reads.clear(); builds=0;
-        status(tick+3000,-1);
-        assert(requestSource(most,0xf3));
-        auxPendingIfNeeded(most);
-        assert(wide::phase==wide::Reading && !builds);
-        wide::attached(&wide::client,NULL);
-        assert(reads.size()==2 && reads[0][0]==0x88 && reads[1][0]==0x6c);
-        wide::data(&wide::client,0x200,f3wide::mapping,0,hd.data(),hd.size(),NULL);
-        std::vector<uint8_t> v=oe;
-        if(scenario==3) v.back()=2;
-        if(scenario==4) v[17]='Z';
-        if(scenario==5) { tick+=900; auxPendingIfNeeded(most); }
-        simulate=true;
-        wide::data(&wide::client,0x200,f3wide::mapping,0,v.data(),v.size(),NULL);
-        simulate=false;
-        auxPendingIfNeeded(most);
-        assert(wide::phase==wide::Finished);
-        assert(builds==(scenario==1 ? 0 : 1));
-        if(scenario<=2) {
-            v.back()=2;
-            assert(writes.size()==2 && writes[0]==v && writes[1]==oe && reads.size()==4);
-        } else assert(writes.empty());
-        clearOutWant();
-    }
-    puts("F3 wide: OE1 only, success, cancellation, missing C03, mismatched maps and late reply OK");
 }
 int main() {
     char tmp[]="/tmp/nbt-source-XXXXXX";
@@ -182,7 +122,6 @@ int main() {
     char events[64]={};
     assert(fread(events,1,sizeof events,keys)==16);
     assert(!strcmp(events,"K 127 1\nK 127 0\n"));
-    wideChecks(most);
     fclose(keys);
     for (const char* path : {"nbt-aa-source","nbt-aa-media","nbt-aa-state","nbt-aa-out-open"})
         unlink(path);
