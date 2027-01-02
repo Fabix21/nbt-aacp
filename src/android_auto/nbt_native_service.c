@@ -1295,12 +1295,9 @@ static unsigned audio_source(void)
         fclose(f);
     }
     b[strcspn(b, "\r\n")] = 0;
-    setenv(NBT_F3_ENV, surround_f3_setting(b), 1);
+    setenv(NBT_F3_ENV, "0", 1);
     if (!strncmp(b, "f6", 2) || !strncmp(b, "F6", 2)) return 0xF6;
-    if (!strncmp(b, "0123", 4)) return 0x123;
-    if (!strncmp(b, "0122", 4)) return 0x122;
     if (!strncmp(b, "00FC", 4) || !strncmp(b, "00fc", 4)) return 0xFC;
-    if (!strncmp(b, "0027", 4)) return 0x27;
     return 0xF3;
 }
 

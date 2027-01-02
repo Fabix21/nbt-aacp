@@ -3,7 +3,7 @@
 #ifndef NBT_AUDIO_PROFILES_H
 #define NBT_AUDIO_PROFILES_H
 #include <string.h>
-#define NBT_CP_REVISION "0149"
+#define NBT_CP_REVISION "0150"
 #define NBT_F3_OPTION "f3-51"
 #define NBT_F3_SLOTS_OPTION "f3-slots"
 #define NBT_F3_WIDE_OPTION "f3-wide"

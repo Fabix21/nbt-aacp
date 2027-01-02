@@ -170,25 +170,10 @@ const char* const kSchemeValues[]={"auto","day","night"};          // patch 57: 
 const char* const kSchemeShown[]={"Automatic","Always Light","Always Dark"};
 const char* const kSchemeAbout[]={"Suggests dark mode when the headlights are on","Suggests light mode at all times",
                                   "Suggests dark mode at all times"};
-const char* const kAudioSourceValues[]={"f3","f6","0123","0122","00FC","0027"
-#ifdef CP103_AUTO_EQ
-    ,NBT_F3_OPTION,NBT_F3_SLOTS_OPTION,NBT_F3_WIDE_OPTION
-#endif
-};
-const char* const kAudioSourceShown[]={"Automatic","Legacy","USB (0123)","USB2 (0122)","Music Collection (00FC)","DVD (0027)"
-#ifdef CP103_AUTO_EQ
-    ,"F3 (5.1 test)","F3 (test slots 2-7)","F3 (wide init)"
-#endif
-};
+const char* const kAudioSourceValues[]={"f3","f6","00FC"};
+const char* const kAudioSourceShown[]={"Automatic (F3)","Legacy (F6)","Music Collection (00FC)"};
 const char* const kAudioSourceAbout[]={"Override Online Entertainment (F3)","Override Rear-seat Entertainment (F6)",
-                                        "Route phone sound through source 0123 (USB)","Route phone sound through source 0122 (USB2)",
-                                        "Route phone sound through source 00FC (Music Collection multichannel)",
-                                        "Route phone sound through source 0027 (DVD multichannel)"
-#ifdef CP103_AUTO_EQ
-    ,"Experimental CarPlay 5.1 through Online Entertainment (F3)"
-    ,"APAC test with slots 0-1 muted. If silent, keep volume low and return to F3 (5.1 test)."
-    ,"Parked test. Temporary OE1 mapping. May lose audio."
-#endif
+                                        "Required for CarPlay 5.1. Restart after changing."
 };
 const int kAudioSourceCount=sizeof(kAudioSourceValues)/sizeof(kAudioSourceValues[0]);
 const char* const kLayoutValues[]={"full","split","mini"};         // native_service, nbt_carplay, nbt_decoder
