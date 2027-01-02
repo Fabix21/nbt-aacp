@@ -15,7 +15,7 @@
                     <button class="btn btn-sm btn-outline-secondary" type="button" id="surroundSave" disabled>Save last 30 s (JSON)</button>
                     <button class="btn btn-sm btn-outline-primary" type="button" id="surroundWav">Download 5.1 test WAV</button>
                 </div>
-                <div class="mt-2 fw-semibold" id="surroundSource">Waiting for 00FC or F3 (5.1 test)</div>
+                <div class="mt-2 fw-semibold" id="surroundSource">Waiting for Music Collection (00FC)</div>
                 <div class="small mt-1" id="surroundEq"></div>
                 <div class="small mt-1" id="surroundMonitor"></div>
                 <div class="row g-2 mt-1" id="surroundPeaks"></div>
@@ -23,9 +23,6 @@
                 <details class="small mt-2">
                     <summary>How to test</summary>
                     <p class="mb-1">Keep Statistics open during playback. Save the last 30 seconds of audio levels and routing status after each test. No recordings or track names are saved.</p>
-                    <p class="mb-1">The F3 slots 2-7 test mutes the stereo pair on clean APAC media only.
-                    If playback goes silent, keep volume low and return to F3 (5.1 test).
-                    Compare the same isolated rear channel on both settings.</p>
                     <p class="mb-0 mt-1">PCM levels at the mixer and queued C2A messages cannot confirm speaker output.
                     Park first and set a low volume. Play the downloaded WAV from your phone in a multichannel player.
                     Listen for left, right, center, LFE, left surround and right surround in order, three seconds each.

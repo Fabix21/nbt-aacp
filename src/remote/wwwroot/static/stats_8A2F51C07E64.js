@@ -181,7 +181,7 @@ function Stats_Surround(d) {
     const output = d && d.blocks ? " → 44.1 kHz · 8 mixer slots" : "";
     document.getElementById("surroundSource").textContent = d
         ? d.source + " · " + (fmt[d.format] || "Unknown") + input + output
-        : "Waiting for 00FC or F3 (5.1 test)";
+        : "Waiting for Music Collection (00FC)";
     if (d && d.source === "00FC" && d.gainQ12 > 0) {
         const peak = v => v > 0 ? Math.round(20 * Math.log10(v / 32768)) + " dBFS" : "—";
         document.getElementById("surroundSource").textContent +=
