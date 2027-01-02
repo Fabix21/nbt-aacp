@@ -47,17 +47,15 @@ int main() {
     assert(json(1200)=="null");
     ++wr->seq; ++status->seq;
     m.rendered=256;
-    m.isolated=1;
     block[0]=block[1]=0;
     surround_measure(&m,block,256,65);
     surround_block(&m,wr,1250,0xf3,65,256,0);
-    assert(json(1250).find("\"monitor\":[0,0],\"isolated\":1")!=std::string::npos);
+    assert(json(1250).find("\"monitor\":[0,0],\"isolated\":0")!=std::string::npos);
     assert(json(1250).find("\"navPeak\":0")!=std::string::npos);
     block[0]=123;
     surround_measure(&m,block,256,65);
     surround_block(&m,wr,1260,0xfc,65,256,0);
     assert(json(1260).find("\"monitor\":[123,0],\"isolated\":0")!=std::string::npos);
-    m.isolated=0;
     const unsigned count=620157; // one hour of 256-frame output blocks at 44100
     clock_t start=clock();
     for(unsigned i=0;i<count;i++) {

@@ -43,11 +43,9 @@ def verify(payload, automatic):
             raise ValueError(f'Diagnostic-only marker {test!r} in production')
     if automatic:
         name = b'/nbt-surround-apac'
-        require('nbt_carplay', name, b'NBT_F3_51',
+        require('nbt_carplay', name,
                 f'revision={revision()} layout=auto-c2a'.encode())
-        require('nbt_knob', name, b'NBT_F3_51', b'C2A %s', b'[Surround]', b'[FC gap]')
-        require('nbt_carplay', b'F3 slots 2-7 test')
-        require('native_service', b'NBT_F3_51')
+        require('nbt_knob', name, b'C2A %s', b'[Surround]', b'[FC gap]')
         require('libNbtAndroidAutoMain.so', b'Music Collection (00FC)', b'Required for CarPlay 5.1')
         require('nbt_remote', name, b'Stats_SurroundWave', b'surroundPeaks', b'surroundMonitor',
                 b'Stats_AudioExport', b'surroundSave', b'NBTPACK1', b'bmwKind', b'TX SrcNr')

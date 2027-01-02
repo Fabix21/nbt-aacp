@@ -211,8 +211,7 @@ static inline unsigned choiceListAction(const Choice& c) { return c.base+9; }
 // These are not one file with the value (choiceGet / choiceSet keep each consistent):
 //   "Playback method" (kAudioSourceChoice): the main audio source the phone's sound plays as, F3 (iDrive's Online
 //     Entertainment 1, input_multich_0, the default: Automatic) or F6 (Online Entertainment 2, input_stereo_1, as
-//     until 2026-12-06: Legacy), for a car without sound on F3. Experimental options 0123 (USB), 0122 (USB2),
-//     00FC (Music Collection) and 0027 (DVD) route the sound through NBTMediaMainApp's sources instead of F3/F6.
+//     until 2026-12-06: Legacy), for a car without sound on F3. Music Collection 00FC enables CarPlay 5.1.
 //     native_service reads audio-source once at its start (so: after a reboot). With F6 this plugin still takes over
 //     Multimedia's Online Entertainment row.
 //   "Layout" (kLayoutChoice): Full screen (no file), Split screen (split800: the 800x480 picture at the left, iDrive's

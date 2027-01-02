@@ -64,7 +64,7 @@ static int mock_pump(void)
 int replay_a2i_before_anchor(void)
 {
     unsigned i;
-    A2CHECK(mock_begin(0x123,0));
+    A2CHECK(mock_begin(0xfc,0));
     memset(&g_rs,0,sizeof g_rs);
     for(i=0;i<256;i++)q_push(&g_q[Q_MEDIA],1200,-600);
     A2CHECK(mock_pump()==1 && !mock.bad);
@@ -119,8 +119,7 @@ int replay_a2i_impulse(unsigned channel)
     static const unsigned expected[6]={4,2,3,5,6,7};
     unsigned k,i,j,peak=0,monitor=0;
     /* Compare every output sample across all three profiles, including the FIR tail. */
-    static short reference[6][4][256][6];
-    A2CHECK(mock_begin(g_opt.f3_51 ? 0xf3 : 0xfc,0));
+    A2CHECK(mock_begin(0xfc,0));
     A2CHECK(mock.config.cookie==0x0abababa);
     fc_output=fc_apac_map(1);
     A2CHECK(fc_output);
@@ -129,8 +128,6 @@ int replay_a2i_impulse(unsigned channel)
         for(i=0;i<256;i++){
             short *o=mock.buf+8*i;
             if(o[0] || o[1]) ++monitor;
-            if(!g_opt.f3_51) memcpy(reference[channel][k][i],o+2,12);
-            else A2CHECK(!memcmp(reference[channel][k][i],o+2,12));
             for(j=2;j<8;j++){
                 if(j!=expected[channel]) A2CHECK(o[j]==0);
                 else if(o[j]>0 && (unsigned)o[j]>peak) peak=o[j];
@@ -138,7 +135,7 @@ int replay_a2i_impulse(unsigned channel)
             if(channel==5) A2CHECK(!o[0] && !o[1]);
         }
     }
-    A2CHECK((monitor!=0)==(channel!=5 && g_opt.f3_51!=NBT_F3_SLOTS_ONLY));
+    A2CHECK((monitor!=0)==(channel!=5));
     out_close(&g_main);
     fc_apac_close();
     A2CHECK(peak>5000 && mock.starts==1);
@@ -146,10 +143,10 @@ int replay_a2i_impulse(unsigned channel)
 }
 int replay_a2i_profiles(void)
 {
-    static const unsigned ids[]={0x123,0x122,0xfc,0x27,0xf3};
+    static const unsigned ids[]={0xfc,0xf3};
     unsigned k,i;
-    for(k=0;k<5;k++){
-        int factory=k<4;
+    for(k=0;k<2;k++){
+        int factory=k==0;
         A2CHECK(mock_begin(ids[k],0));
         A2CHECK(mock.config.cookie==(factory?0x0abababa:0x05555555));
         memset(&g_rs,0,sizeof g_rs);
@@ -162,11 +159,11 @@ int replay_a2i_profiles(void)
         for(i=4;i<8;i++)A2CHECK(mock.buf[i]==0);
         out_close(&g_main);
     }
-    A2CHECK(mock_begin(0x123,1) && mock.opens==2);
+    A2CHECK(mock_begin(0xfc,1) && mock.opens==2);
     mock.short_buffer=1;
     A2CHECK(mock_pump()<0 && !mock.writes);
     out_close(&g_main);
-    A2CHECK(mock_begin(0x123,0));
+    A2CHECK(mock_begin(0xfc,0));
     mock.fail_write=1;
     A2CHECK(!mock_pump() && !mock.writes && !mock.starts);
     mock.fail_write=0;
@@ -174,10 +171,10 @@ int replay_a2i_profiles(void)
     mock.fail_start=1;
     A2CHECK(mock_pump()<0 && mock.starts==1 && mock.writes==2);
     out_close(&g_main);
-    A2CHECK(mock_begin(0x123,0) && !g_main.primed);
+    A2CHECK(mock_begin(0xfc,0) && !g_main.primed);
     A2CHECK(mock_pump()==1 && mock_pump()==1 && mock.starts==1 && !mock.bad);
     out_close(&g_main);
-    puts("CP103 A2I 0123/0122/00FC/0027 stereo, F3 legacy, fallback and faults OK");
+    puts("CP103 A2I 00FC stereo, F3 legacy, fallback and faults OK");
     return 1;
 }
 int replay_a2i_aac(void)

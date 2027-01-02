@@ -666,9 +666,6 @@ long long g_ourSourceRequestMs = -100000;   // our own switch request: the AUX t
 long long g_callBackMs = -100000;          // our switch back after a call only over CarPlay: no "left" pause for it
 int g_sourceBeforeOurSwitch = -1;          // the main source when we last switched to Android Auto's (Restore audio source)
 bool g_auxOpensAa = true;
-bool isUsbAux(unsigned s) { return s == 0x123 || s == 0x122; }
-sask::Ask g_auxAsk = { 0, 0, 0 };           // retry a 0123/0122 switch refused with ErrorAck 42 (source_restore.hpp)
-pthread_mutex_t g_auxAskMx = PTHREAD_MUTEX_INITIALIZER;
 // one ConnectionMaster command to 100E (car 2026-11-18): fkt 053 BuildHighSyncConnection / 054 Remove..., op 6
 // StartResultAck, data {handle hi, lo, connection hi, lo}. Returns the handle (0 = not sent).
 unsigned connectionCmd(nbt::most::Client& most, unsigned fkt, unsigned conn) {
@@ -703,11 +700,10 @@ void clearOutWant() {
     if (had || access(kOutWant, F_OK) == 0) unlink(kOutWant);
 }
 bool requestSource(nbt::most::Client& most, unsigned source) {
-    /* F3 and the experimental sources (0123/0122 USB, 00FC Music Collection, 0027 DVD multichannel) all play from
+    /* F3 and Music Collection 00FC play from
      * input_multich_0; cp_audio opens it on demand and marks nbt-aa-out-open. Wait for that open before building
      * the MOST connection, as for F3. */
-    const bool opens_multich = g_auxSource == 0xF3 || g_auxSource == 0x123 || g_auxSource == 0x122 ||
-                               g_auxSource == 0xFC || g_auxSource == 0x27;
+    const bool opens_multich = g_auxSource == 0xF3 || g_auxSource == 0xFC;
     if (source == g_auxSource && opens_multich) {
         if (FILE* f = fopen(kOutWant, "w")) fclose(f);
         pthread_mutex_lock(&g_outWantMx);
@@ -753,11 +749,6 @@ bool requestSourceNow(nbt::most::Client& most, unsigned source) {
     if (source == g_auxSource && g_lastSource != (int)g_auxSource) g_sourceBeforeOurSwitch = g_lastSource;
     const unsigned handle = connectionCmd(most, 0x053, source);
     printf("[Source] switch to %02X requested (handle %04X): %s\n", source, handle, handle ? "sent" : "FAILED");
-    if (handle && source == g_auxSource && isUsbAux(g_auxSource)) {
-        pthread_mutex_lock(&g_auxAskMx);
-        sask::asked(g_auxAsk, handle, nowMs());
-        pthread_mutex_unlock(&g_auxAskMx);
-    }
     return handle != 0;
 }
 
@@ -823,9 +814,6 @@ void onSourceResult(const nbt::most::View& m, void*) {
         pthread_mutex_lock(&g_restoreMx);
         srest::answer(g_restore, m.op == 0xD, m.len > 2 ? m.data[2] : -1, nowMs());
         pthread_mutex_unlock(&g_restoreMx);
-        pthread_mutex_lock(&g_auxAskMx);
-        sask::answer(g_auxAsk, handle, m.op == 0xD, m.len > 2 ? m.data[2] : -1, nowMs());
-        pthread_mutex_unlock(&g_auxAskMx);
     }
     if (m.fkt == 0x053 && handle == g_promptHandle && g_promptBuilt && m.op == 0xD) {
         if (FILE* f = fopen(kPromptReady, "w")) fclose(f);
@@ -1738,7 +1726,7 @@ int g_mapView = -1;       // its last status; -1: none, older software gives non
 bool g_mapAsk = true, g_mapLate = false;   // late: our 2 came after iDrive's 1, so a map on screen is frozen
 void onScrInfo(uint32_t id, const uint8_t* p, uint32_t len, void*) {
 #ifdef CP103_AUTO_EQ
-    if (surround_eq_source(g_auxSource,surround::route.f3) && id==nbt::most::kAttrRegistry) surround::info(p,len);
+    if (surround_eq_source(g_auxSource,0) && id==nbt::most::kAttrRegistry) surround::info(p,len);
 #endif
     if (id != 0xC0000001u || len < 4) return;
     const uint32_t n = nbt::most::rdLe32(p);
@@ -3101,23 +3089,6 @@ void restoreSourceIfNeeded(nbt::most::Client& most) {
         srest::start(g_restore, restore, now);
         pthread_mutex_unlock(&g_restoreMx);
         requestSource(most, (unsigned)restore);
-    }
-}
-
-// 0123/0122 can answer ErrorAck 42 at the session start while the USB source is not ready (0132 slot B, 54.382 s:
-// C03 was empty; 0123 appeared at 133.026 s). Ask again while the session runs and C03 still has no source; stop
-// as soon as the driver picks a source, C03 reports ours, the session ends or the 120 s window is over.
-void usbAskRetryIfNeeded(nbt::most::Client& most) {
-    if (!isUsbAux(g_auxSource)) return;
-    const bool up = sessionRunning();
-    bool again = false;
-    pthread_mutex_lock(&g_auxAskMx);
-    if (!up || g_lastSource >= 0) sask::cancel(g_auxAsk);
-    else again = sask::again(g_auxAsk, nowMs(), true);
-    pthread_mutex_unlock(&g_auxAskMx);
-    if (again) {
-        printf("[Source] %04X not available yet (42): asking again\n", g_auxSource);
-        requestSourceNow(most, g_auxSource);
     }
 }
 
@@ -4890,7 +4861,7 @@ unsigned g_motionNew = 0;   // kinds heard for the first time, for the main loop
 
 void onMotionTap(const nbt::most::View& m, nbt::most::MsgClass c, void*) {
 #ifdef CP103_AUTO_EQ
-    if (surround_eq_source(g_auxSource,surround::route.f3)) surround::tap(m,c);
+    if (surround_eq_source(g_auxSource,0)) surround::tap(m,c);
     if (!g_motionOn) return;
 #endif
     if (m.fblock != 0x05 || m.inst != 0x00 || m.op != nbt::most::kOpStatus ||
@@ -5093,8 +5064,7 @@ int main(int argc, char** argv) {
     if (const char* v = getenv("NBT_CAR_GPS")) g_motionOn = !trace && !strcmp(v, "1");
     bool needTap=g_motionOn;
 #ifdef CP103_AUTO_EQ
-    surround::route.f3=g_auxSource==0xf3 && surround_f3_mode(getenv(NBT_F3_ENV))!=NBT_F3_DEFAULT;
-    const bool autoEq=!trace && sends.empty() && surround_eq_source(g_auxSource,surround::route.f3);
+    const bool autoEq=!trace && sends.empty() && surround_eq_source(g_auxSource,0);
     g_fcRecovery=autoEq && g_auxSource==0xfc && g_playAux && g_auxPause && g_auxResume;
     if (autoEq) surround::open_status();
     needTap=needTap || autoEq;
@@ -5187,7 +5157,6 @@ int main(int argc, char** argv) {
         auxPendingIfNeeded(most);
         if (!trace) { screenIfNeeded(most); mapIfNeeded(most); telStatusIfNeeded(most); redirectIfNeeded(most); }
         if (!trace) restoreSourceIfNeeded(most);       // before the play switch: sees the session start first
-        if (!trace) usbAskRetryIfNeeded(most);
         playSwitchIfNeeded(most);
         if (!trace) listenIfNeeded(most);
         if (!trace) resumeBackIfNeeded(most);

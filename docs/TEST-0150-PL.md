@@ -1,6 +1,6 @@
 # NBT 0150 · publiczny test CarPlay 5.1
 
-Wersja opiera się na upstream 227 i zawiera dotychczasowe poprawki CarPlay.
+Wersja opiera się na upstream 230 i zawiera dotychczasowe poprawki CarPlay.
 Do uzyskania 5.1 wybierz Settings → Sound → Playback method → Music Collection (00FC)
 i uruchom NBT ponownie. W tym aucie 5.1 działało także po usunięciu utworów
 z Music Collection. Zachowanie innych aut i wersji NBT wymaga sprawdzenia.

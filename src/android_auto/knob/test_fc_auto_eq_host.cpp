@@ -68,47 +68,6 @@ static void cycle(uint8_t slot,uint8_t channels,uint8_t sampling,Action expected
     c.queued(Restore,true,5100);
     assert(c.step(r,me,5500,false,m)==None);
 }
-static void test_f3(uint8_t slot,Action expected) {
-    assert(surround_f3_mode(surround_f3_setting("f3-slots"))==NBT_F3_SLOTS_ONLY);
-    assert(surround_f3_mode(surround_f3_setting("f3-51"))==NBT_F3_SURROUND);
-    assert(!surround_f3_mode(surround_f3_setting("f3")));
-    assert(!surround_f3_mode(surround_f3_setting("f3-slots-x")));
-    assert(!surround_f3_mode("2x") && !surround_f3_mode(NULL));
-    Route r={}; Control c={}; Msg m;
-    r.f3=true;
-    const uint8_t entries[]={4,0,0,0, 3,1,2,0x22, 0x46,0x20,0x40,0x24,
-                             0x47,0x20,0x53,0x24, 0x45,0x10,0x50,0x24};
-    r.registry(entries,sizeof entries);
-    assert(r.hdd==0x2046 && r.oe==0x1045 && r.player==r.oe);
-    View v={0,2,0,me,0x100e,3,0,0xc03,kOpStatus,0,source,5,50};
-    r.receive(v,kNormal);
-    assert(!r.playing && r.player==0x1045 && c.step(r,me,100,true,m)==None);
-    const uint8_t oe[]={0,0,0,0xf3,0};
-    v.data=oe; r.receive(v,kNormal);
-    assert(r.playing && c.step(r,me,100,true,m)==None);
-    assert(c.step(r,me,500,true,m)==Get);
-    assert(m.dst==0x1045 && m.inst==0x50 && m.fkt==0xc2a && m.opType==kOpGet);
-    c.queued(Get,true,500);
-    uint8_t body[]={slot,13,255,2,0,0,16,2};
-    if (!slot) body[7]=255;
-    View reply={0,2,0,me,0x1045,0x24,0x40,0xc2a,kOpStatus,0,body,8,580};
-    r.receive(reply,kNormal);
-    reply.inst=0x53; r.receive(reply,kNormal);
-    assert(!r.updates);
-    reply.inst=0x50; r.receive(reply,kNormal);
-    assert(c.step(r,me,600,true,m)==expected);
-    const surround_eq eq=c.snapshot(r,630,true);
-    assert(eq.bmwKind==(slot ? ActiveReply : ResetReply) && eq.bmwSrc==slot &&
-           eq.bmwLayout==2 && eq.bmwAgeMs==50 && !eq.txSrc);
-    if (expected==Report) {
-        const uint8_t want[]={1,13,255,13,0,0,16,2};
-        assert(m.dst==0x103 && m.src==me && m.inst==0x50 && m.opType==kOpStatus &&
-               m.data.size()==8 && !memcmp(&m.data[0],want,8));
-        c.queued(Report,true,600);
-        assert(c.snapshot(r,700,true).txSrc==1);
-        assert(c.step(r,me,800,false,m)==Restore && m.inst==0x50 && !memcmp(&m.data[0],body,8));
-    }
-}
 static void failures_and_resume() {
     Route r={}; Control c={}; Msg m;
     setup(r);
@@ -169,12 +128,9 @@ int main() {
     failures_and_resume();
     for(unsigned src=0;src<=0xffff;src++) {
         assert(surround_eq_source(src,0)==(src==0xfc));
-        assert(surround_eq_source(src,1)==(src==0xfc || src==0xf3));
-        assert(surround_buffered(src,0)==(src==0xfc || src==0x123));
+        assert(surround_eq_source(src,1)==(src==0xfc));
+        assert(surround_buffered(src,0)==(src==0xfc));
     }
-    test_f3(0,Report);
-    test_f3(1,Report);
-    test_f3(2,Unknown);
     cycle(0,2,255,Report);
     cycle(1,2,2,Report);
     cycle(2,2,2,Report);

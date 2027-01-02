@@ -7,7 +7,6 @@ struct surround_meter {
     struct surround_pcm pcm;
     uint32_t peak[8];
     uint32_t mediaPeak, navPeak, inputAt;
-    unsigned isolated;
     int rendered;
 };
 static inline void surround_measure(struct surround_meter *m,const int16_t *samples,unsigned frames,unsigned fmt)
@@ -35,7 +34,7 @@ static inline void surround_block(struct surround_meter *m,struct fc_apac_live *
         ++s->blocks;
         if(m->rendered>=0 && (unsigned)m->rendered<frames) ++s->partial;
     }
-    unsigned isolated=!failed && src==0xf3 && (mode==65 || mode==66) && m->isolated;
+    unsigned isolated=0;
     if(s->format!=mode || s->source!=src || s->isolated!=isolated || now-s->at>=500) {
         memset(s->peak,0,sizeof s->peak);
         memset(s->monitor,0,sizeof s->monitor);

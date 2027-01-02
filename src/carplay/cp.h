@@ -70,7 +70,6 @@ struct cp_options {
     const char* audio_dump;            /* directory: one WAV per audio stream */
     int audio, mic;
     const char* media_out, *prompt_out;   /* A2I inputs: media, prompts (0 = none) */
-    int f3_51;                         /* NBT_F3_* mode, never enabled for Automatic */
     unsigned aux_source;               /* the car's main source of our media input (f6) */
     int knob_invert;
     int wireless;                      /* --wireless: the iPhone over the bridge board (docs/WIRELESS-BRIDGE.md) */
@@ -85,13 +84,6 @@ struct cp_options {
 };
 #include "surround/audio_profiles.h"
 extern struct cp_options g_opt;
-static inline int cp_f3_multichannel(void) {
-#ifdef CP103_AUTO_EQ
-    return g_opt.aux_source==0xf3 && g_opt.f3_51;
-#else
-    return 0;
-#endif
-}
 #define CAR_NAME (g_opt.car_name[0] ? g_opt.car_name : "BMW NBT")
 extern volatile int g_stop;            /* the whole program ends */
 void cp_reached(int step);             /* a --stop-after step is done */

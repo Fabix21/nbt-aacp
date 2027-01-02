@@ -13,8 +13,8 @@ using namespace nbt::most;
 
 struct Route {
     unsigned amp, player, generation, hdd, oe;
-    bool playing, f3;
-    unsigned source() const { return f3 ? 0xf3 : 0xfc; }
+    bool playing;
+    unsigned source() const { return 0xfc; }
     unsigned instance() const { return surround_instance(source()); }
     uint8_t bytes[8];
     unsigned updates, recipient, ampUpdates;
@@ -41,7 +41,7 @@ struct Route {
         }
         if (hdd==0xffff) hdd=0;
         if (oe==0xffff) oe=0;
-        change(a==0xffff ? 0 : a,f3 ? oe : hdd,playing);
+        change(a==0xffff ? 0 : a,hdd,playing);
     }
     void receive(const View& v,MsgClass cls) {
         if (cls!=kNormal && cls!=kNoInfo) return;
@@ -71,7 +71,7 @@ struct Control {
     uint32_t retryAt;
     bool getQueued;
     ReplyKind reply;
-    static unsigned reportSource(const Route& r) { return r.f3 ? 1 : 2; }
+    static unsigned reportSource(const Route&) { return 2; }
     surround_eq snapshot(const Route& r,uint32_t now,bool active) const {
         // nativeCC is retained for old readers. Only attribute the matched
         // response while the same player update and APAC interval are current.
@@ -154,8 +154,6 @@ struct Control {
             if ((!idle && !live) || base[2]!=0xff || base[4] || base[5] || base[6]!=16) return Unknown;
             reply=idle ? ResetReply : ActiveReply;
             if (base[3]==0x0d) return Native;
-            // Preserve a surprising OE1 SrcNr 2 for diagnosis. Do not send on it.
-            if (r.f3 && base[0]==2) return Unknown;
             m.dst=r.amp; m.opType=kOpStatus; m.data.assign(base,base+8);
             m.data[0]=reportSource(r); m.data[3]=0x0d; m.data[7]=2;
             return Report;

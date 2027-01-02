@@ -693,7 +693,6 @@ int main(int argc, char** argv)
     g_opt.prompt_out = getenv("NBT_AA_PROMPT_OUT");
     g_opt.aux_source = getenv("NBT_AUX_SOURCE") ? (unsigned)strtoul(getenv("NBT_AUX_SOURCE"), 0, 16) : 0xf3;
 #ifdef CP103_AUTO_EQ
-    g_opt.f3_51 = surround_f3_mode(getenv(NBT_F3_ENV));
 #endif
     g_opt.knob_invert = getenv("NBT_KNOB_INVERT") && !strcmp(getenv("NBT_KNOB_INVERT"), "1");
     g_opt.right_hand_drive = getenv("NBT_DRIVE_SIDE") && !strcmp(getenv("NBT_DRIVE_SIDE"), "right");
@@ -775,7 +774,7 @@ int main(int argc, char** argv)
 #ifdef CP103_FC_DIAG
 #ifdef CP103_AUTO_EQ
     say("[CP103] build=FC1 source=%04X enabled=%d revision=" NBT_CP_REVISION " layout=auto-c2a",
-        g_opt.aux_source, g_opt.audio && (surround_buffered(g_opt.aux_source,cp_f3_multichannel())));
+        g_opt.aux_source, g_opt.audio && (surround_buffered(g_opt.aux_source,0)));
 #else
     say("[CP103] build=FC1 source=%04X enabled=%d revision=" NBT_CP_REVISION " layout=standard",g_opt.aux_source,
         g_opt.audio && surround_buffered(g_opt.aux_source,0));

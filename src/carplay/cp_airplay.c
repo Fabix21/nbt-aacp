@@ -2103,10 +2103,10 @@ static void setup_session(struct session* s, const struct bp* d, struct response
         say("airplay: the iPhone %s iAPChannel (iAP2 in stream 130)%s", g_iphone_iap_channel ? "offers" : "does not offer",
             g_iphone_iap_channel ? "" : ": iAP2 over iAPSendMessage commands after disableBluetooth");
 #if defined(CP103_OFFLINE) || defined(CP103_FC_DIAG)
-    /* USB1 and Music Collection use the same multichannel path; the car's native player controls its layout. */
-    if (g_opt.audio && surround_buffered(g_opt.aux_source,cp_f3_multichannel())) {
+    /* Music Collection uses the multichannel path. */
+    if (g_opt.audio && surround_buffered(g_opt.aux_source,0)) {
         say("CP103: offering buffered multichannel for source %04X (%s); native playback controls the car layout",
-            g_opt.aux_source, g_opt.aux_source == 0xfc ? "Music Collection" : cp_f3_multichannel() ? "F3" : "USB1");
+            g_opt.aux_source, "Music Collection");
         if (!s->buffered) s->buffered = cp103_session_new();
         if (!s->buffered || cp103_negotiate(s->buffered, d, answer) < 0) {
             bp_free(answer);
